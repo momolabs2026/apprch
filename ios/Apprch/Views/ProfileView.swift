@@ -16,6 +16,7 @@ struct ProfileView: View {
     @State private var errorMessage: String?
     @AppStorage("apprch.appearance") private var appearanceRaw = AppAppearance.system.rawValue
     @AppStorage(Streaks.showKey) private var showStreaks = true
+    @AppStorage(CelebrationChime.enabledKey) private var celebrationSound = true
 
     var body: some View {
         let hasPhoto = authVM.profilePhotoBase64 != nil
@@ -99,8 +100,9 @@ struct ProfileView: View {
 
                 Section {
                     Toggle("Show streaks", isOn: $showStreaks)
+                    Toggle("Celebration sound", isOn: $celebrationSound)
                 } footer: {
-                    Text("Streaks forgive one missed day a week, so an off day won’t reset them.")
+                    Text("Streaks forgive one missed day a week, so an off day won’t reset them. The celebration chime follows your silent switch.")
                 }
 
                 if let errorMessage {

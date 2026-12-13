@@ -1060,6 +1060,7 @@ private struct AddGroupSheet: View {
     @State private var name = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1091,6 +1092,9 @@ private struct AddGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func create() async {
@@ -1101,6 +1105,7 @@ private struct AddGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }
@@ -1111,6 +1116,7 @@ private struct JoinGroupSheet: View {
     @State private var code = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1138,6 +1144,9 @@ private struct JoinGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func join() async {
@@ -1148,6 +1157,7 @@ private struct JoinGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }

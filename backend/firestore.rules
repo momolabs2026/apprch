@@ -33,8 +33,11 @@ service cloud.firestore {
 
     // Free plan: a group holds 2 people; Apprch Plus groups (plus == true) have no cap.
     // Groups already over the cap keep their members but can't grow.
+    // Apprch Plus: the group doc's `plus` flag, or the `plus` custom claim of the person adding.
+    // TODO: a RevenueCat webhook (Cloud Function) sets both; nothing sets them yet.
     function memberCountAllowed() {
       return resource.data.get('plus', false) == true
+        || request.auth.token.get('plus', false) == true
         || request.resource.data.memberUids.size() <= 2
         || request.resource.data.memberUids.size() <= resource.data.memberUids.size();
     }
@@ -48,7 +51,10 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 32
-        && request.resource.data.solo is bool;
+        && request.resource.data.solo is bool
+        // Only the server sets Plus.
+        && request.resource.data.get('plus', false) == false
+        && request.resource.data.get('ownerUid', request.auth.uid) == request.auth.uid;
       allow update: if signedIn()
         && request.auth.uid in resource.data.memberUids
         && request.auth.uid in request.resource.data.memberUids

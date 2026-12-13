@@ -34,6 +34,7 @@ export const createGroup = functions.https.onCall(async (data, context) => {
       solo,
       inviteCode,
       memberUids: [uid],
+      ownerUid: uid,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     tx.set(
@@ -51,6 +52,22 @@ const DUPLICATE_LOG_WINDOW_MS = 5000;
 
 /** Free groups hold this many members. Keep in sync with firestore.rules and GroupStore.swift. */
 const FREE_GROUP_MEMBER_LIMIT = 2;
+
+/**
+ * A group has Plus when its doc says so, or its owner has the `plus` custom claim.
+ * TODO: a RevenueCat webhook should set the claim and the group flags. Nothing sets them yet.
+ */
+async function groupHasPlus(group: FirebaseFirestore.DocumentData | undefined): Promise<boolean> {
+  if (group?.plus === true) return true;
+  const ownerUid = group?.ownerUid as string | undefined;
+  if (!ownerUid) return false;
+  try {
+    const owner = await admin.auth().getUser(ownerUid);
+    return owner.customClaims?.plus === true;
+  } catch {
+    return false;
+  }
+}
 
 export const joinGroup = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
@@ -90,7 +107,7 @@ export const joinGroup = functions.https.onCall(async (data, context) => {
     if (
       !members.includes(uid) &&
       members.length >= FREE_GROUP_MEMBER_LIMIT &&
-      fresh.data()?.plus !== true
+      !(await groupHasPlus(fresh.data()))
     ) {
       throw new functions.https.HttpsError(
         "failed-precondition",

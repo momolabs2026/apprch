@@ -22,6 +22,12 @@ struct CreateTriggerView: View {
     @State private var messageEdited: Bool
     @State private var visualization: VisualizationType
     @State private var accentHex: String
+    /// Step 1 of Create: pick a template (or Custom). Skipped when editing or starting from a suggestion.
+    @State private var choosingTemplate: Bool
+    @State private var template: TaskTemplate?
+    @State private var intervalDays: Int
+    @State private var toleranceDays: Int
+    @State private var dailyTarget: Int
 
     init(
         groupId: String,
@@ -43,6 +49,11 @@ struct CreateTriggerView: View {
         _messageEdited = State(initialValue: editing != nil)
         _visualization = State(initialValue: editing?.visualization ?? .log)
         _accentHex = State(initialValue: editing?.accentColorHex ?? starter?.accentHex ?? TriggerAccent.fallbackHex)
+        _choosingTemplate = State(initialValue: editing == nil && starter == nil)
+        _template = State(initialValue: TaskTemplate.named(editing?.template))
+        _intervalDays = State(initialValue: editing?.intervalDays ?? TaskSchedule.defaultIntervalDays)
+        _toleranceDays = State(initialValue: editing?.toleranceDays ?? TaskSchedule.defaultToleranceDays)
+        _dailyTarget = State(initialValue: editing?.dailyTarget ?? 8)
     }
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -55,6 +66,8 @@ struct CreateTriggerView: View {
         NavigationStack {
             if let createdTriggerId, editing == nil {
                 createdState(triggerId: createdTriggerId)
+            } else if choosingTemplate {
+                templatePicker
             } else {
                 form
             }
@@ -74,7 +87,7 @@ struct CreateTriggerView: View {
             }
 
             Section("Name") {
-                TextField("e.g. Took out the trash", text: $name)
+                TextField(template?.namePlaceholder ?? "e.g. Took out the trash", text: $name)
                     .onChange(of: name) { _, newValue in
                         if !messageEdited {
                             notificationMessage = suggestedMessage(for: newValue)
@@ -111,6 +124,24 @@ struct CreateTriggerView: View {
                     .onChange(of: notificationMessage) { _, _ in
                         messageEdited = true
                     }
+            }
+
+            Section {
+                Stepper(value: $intervalDays, in: 1...90) {
+                    Text(intervalDays == 1 ? "Every day" : "Every \(intervalDays) days")
+                }
+                Stepper(value: $toleranceDays, in: 0...14) {
+                    Text(toleranceDays == 0 ? "No extra days" : toleranceDays == 1 ? "1 extra day" : "\(toleranceDays) extra days")
+                }
+                if template?.dailyTarget != nil {
+                    Stepper(value: $dailyTarget, in: 1...50) {
+                        Text("Goal: \(dailyTarget) a day")
+                    }
+                }
+            } header: {
+                Text("How often")
+            } footer: {
+                Text("It shows Fresh until it’s due, Due soon during the extra days, then Overdue.")
             }
 
             Section("Visualization") {
@@ -178,13 +209,80 @@ struct CreateTriggerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                if editing == nil && starter == nil {
+                    Button("Back") { withAnimation { choosingTemplate = true } }
+                } else {
+                    Button("Cancel") { dismiss() }
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { Task { await save() } }
                     .disabled(!canSave || isSaving)
             }
         }
+    }
+
+    private var templatePicker: some View {
+        List {
+            Section {
+                ForEach(TaskTemplate.all) { option in
+                    Button { apply(option) } label: {
+                        templateRow(symbol: option.symbol, accentHex: option.accentHex, title: option.title, detail: option.detail)
+                    }
+                }
+            } footer: {
+                Text("You can change everything on the next step.")
+            }
+            Section {
+                Button { apply(nil) } label: {
+                    templateRow(symbol: "slider.horizontal.3", accentHex: TriggerAccent.fallbackHex, title: "Custom", detail: "Start from scratch")
+                }
+            }
+        }
+        .navigationTitle("What are you tracking?")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+        }
+    }
+
+    private func templateRow(symbol: String, accentHex: String, title: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(hex: accentHex))
+                .frame(width: 40, height: 40)
+                .background(Color(hex: accentHex).opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(ApprchFont.body(.semibold)).foregroundStyle(ApprchTheme.ink)
+                Text(detail).font(ApprchFont.footnote()).foregroundStyle(ApprchTheme.inkSecondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func apply(_ option: TaskTemplate?) {
+        template = option
+        if let option {
+            icon = option.icon
+            accentHex = option.accentHex
+            intervalDays = option.intervalDays
+            toleranceDays = option.toleranceDays
+            dailyTarget = option.dailyTarget ?? dailyTarget
+            visualization = option.dailyTarget != nil ? .counter : .log
+        } else {
+            intervalDays = TaskSchedule.defaultIntervalDays
+            toleranceDays = TaskSchedule.defaultToleranceDays
+        }
+        if !messageEdited { notificationMessage = suggestedMessage(for: name) }
+        withAnimation { choosingTemplate = false }
     }
 
     private func createdState(triggerId: String) -> some View {
@@ -250,13 +348,20 @@ struct CreateTriggerView: View {
         isSaving = true
         errorMessage = nil
         do {
-            let payload: [String: Any] = [
+            var payload: [String: Any] = [
                 "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
                 "icon": icon,
                 "notificationMessage": notificationMessage.trimmingCharacters(in: .whitespacesAndNewlines),
                 "visualizationType": visualization.rawValue,
-                "accentColorHex": accentHex
+                "accentColorHex": accentHex,
+                "intervalDays": intervalDays,
+                "toleranceDays": toleranceDays
             ]
+            if let template {
+                payload["template"] = template.id
+                payload["defaultView"] = template.defaultView
+                if template.dailyTarget != nil { payload["dailyTarget"] = dailyTarget }
+            }
             if let editing, let id = editing.id {
                 try await Firestore.firestore().collection("tasks").document(id).updateData(payload)
                 dismiss()

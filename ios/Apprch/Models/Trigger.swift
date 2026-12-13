@@ -38,6 +38,25 @@ struct Trigger: Identifiable, Codable {
     var accentColorHex: String?
     /// Stickers carrying this task, keyed by the sticker's hardware ID.
     var tags: [String: LinkedTag]?
+    /// Template it started from (TaskTemplate.id), if any.
+    var template: String?
+    /// How often it should happen, in days. Missing on older tasks, which are daily.
+    var intervalDays: Int?
+    /// Extra days after the interval before it counts as overdue.
+    var toleranceDays: Int?
+    /// The view it opens with. Phase 2 builds these out.
+    var defaultView: String?
+    /// Counted goals: how many a day.
+    var dailyTarget: Int?
+
+    /// Fresh / Due soon / Overdue, from the last log and the interval. Nil if never done.
+    var dueState: DueState? {
+        TaskSchedule.dueState(
+            lastDone: lastLoggedAt?.dateValue(),
+            intervalDays: intervalDays ?? TaskSchedule.defaultIntervalDays,
+            toleranceDays: toleranceDays ?? TaskSchedule.defaultToleranceDays
+        )
+    }
 
     /// Stickers in the order they were linked.
     var linkedTags: [(id: String, tag: LinkedTag)] {

@@ -422,6 +422,9 @@ struct TaskRow: View {
                                 .lineLimit(1)
                         }
                         HStack(spacing: 8) {
+                            if let due = trigger.dueState {
+                                DuePill(state: due)
+                            }
                             if !week.isEmpty {
                                 WeekDots(days: week, accent: trigger.accent)
                             }
@@ -588,5 +591,28 @@ struct ConfettiBurst: View {
             try? await Task.sleep(for: .milliseconds(1400))
             pieces.removeAll { $0.fired }
         }
+    }
+}
+
+/// Fresh / Due soon / Overdue in soft, calm colors. Never alarm red.
+struct DuePill: View {
+    let state: DueState
+
+    private var colors: (fill: Color, text: Color) {
+        switch state {
+        case .fresh: return (Color(hex: "#DFF3E4"), Color(hex: "#2E7D4F"))
+        case .dueSoon: return (Color(hex: "#FBEFD5"), Color(hex: "#8A6116"))
+        case .overdue: return (Color(hex: "#E6E3F5"), Color(hex: "#5A4E8C"))
+        }
+    }
+
+    var body: some View {
+        Text(state.title)
+            .font(ApprchFont.caption(.semibold))
+            .foregroundStyle(colors.text)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(colors.fill, in: Capsule())
+            .accessibilityLabel(state.title)
     }
 }

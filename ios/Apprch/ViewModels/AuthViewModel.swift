@@ -43,8 +43,10 @@ final class AuthViewModel: ObservableObject {
         authListener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
                 if let user {
+                    PlusStore.shared.start(uid: user.uid)
                     await self?.observeUserDoc(uid: user.uid)
                 } else {
+                    PlusStore.shared.signedOut()
                     self?.userListener?.remove()
                     self?.state = .unauthenticated
                     WidgetSnapshotStore.clear()

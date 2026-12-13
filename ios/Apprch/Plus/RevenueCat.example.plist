@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to RevenueCat.plist (gitignored) and fill in. Without it the app runs as free. -->
+<plist version="1.0">
+<dict>
+	<key>APIKey</key>
+	<string>appl_YOUR_PUBLIC_IOS_SDK_KEY</string>
+	<key>TermsURL</key>
+	<string>https://apprch.web.app/terms</string>
+	<key>PrivacyURL</key>
+	<string>https://apprch.web.app/privacy</string>
+</dict>
+</plist>

@@ -10,12 +10,13 @@ enum LogResult: Equatable {
 }
 
 enum EventStore {
+    /// `countUp`: an in-app +1 on a counted goal, where quick repeat taps are on purpose.
     @discardableResult
-    static func log(triggerId: String, groupId: String) async throws -> LogResult {
+    static func log(triggerId: String, groupId: String, countUp: Bool = false) async throws -> LogResult {
         guard let uid = Auth.auth().currentUser?.uid else {
             throw EventStoreError.signedOut
         }
-        guard TagLogGate.claim(triggerId) else { return .alreadyLogged }
+        guard countUp || TagLogGate.claim(triggerId) else { return .alreadyLogged }
 
         let db = Firestore.firestore()
         let taskRef = db.collection("tasks").document(triggerId)
@@ -42,14 +43,18 @@ enum EventStore {
             ],
             forDocument: eventRef
         )
-        batch.updateData(
-            [
-                "lastLoggedAt": FieldValue.serverTimestamp(),
-                "lastLoggedByUid": uid,
-                "eventCount": FieldValue.increment(Int64(1))
-            ],
-            forDocument: taskRef
-        )
+        var taskUpdate: [String: Any] = [
+            "lastLoggedAt": FieldValue.serverTimestamp(),
+            "lastLoggedByUid": uid,
+            "eventCount": FieldValue.increment(Int64(1))
+        ]
+        if snapshot.data()?["dailyTarget"] != nil {
+            let today = Trigger.dayKey()
+            let sameDay = snapshot.data()?["countDay"] as? String == today
+            taskUpdate["countDay"] = today
+            taskUpdate["countToday"] = sameDay ? FieldValue.increment(Int64(1)) : 1
+        }
+        batch.updateData(taskUpdate, forDocument: taskRef)
         do {
             try await batch.commit()
         } catch {
@@ -69,14 +74,59 @@ enum EventStore {
         return Date().timeIntervalSince(last) < TagLogGate.duplicateWindow + 5
     }
 
-    /// Nil when it undid today's log.
+    /// Nil when it undid today's log. Counted goals always count up one.
     @discardableResult
-    static func toggleToday(triggerId: String, groupId: String, currentlyComplete: Bool) async throws -> LogResult? {
+    static func toggleToday(triggerId: String, groupId: String, currentlyComplete: Bool, counted: Bool = false) async throws -> LogResult? {
+        if counted {
+            return try await log(triggerId: triggerId, groupId: groupId, countUp: true)
+        }
         if currentlyComplete {
             try await undoToday(triggerId: triggerId, groupId: groupId)
             return nil
         }
         return try await log(triggerId: triggerId, groupId: groupId)
+    }
+
+    /// Counted goals: takes back the latest log from today, one at a time.
+    static func undoOne(triggerId: String, groupId: String) async throws {
+        guard Auth.auth().currentUser?.uid != nil else {
+            throw EventStoreError.signedOut
+        }
+        let db = Firestore.firestore()
+        let taskRef = db.collection("tasks").document(triggerId)
+        let snapshot = try await taskRef.getDocument()
+        guard snapshot.exists, snapshot.data()?["groupId"] as? String == groupId else {
+            throw EventStoreError.unavailable
+        }
+        let eventsSnap = try await db.collection("events")
+            .whereField("groupId", isEqualTo: groupId)
+            .whereField("taskId", isEqualTo: triggerId)
+            .getDocuments()
+        func date(_ doc: QueryDocumentSnapshot) -> Date {
+            (doc.data()["timestamp"] as? Timestamp)?.dateValue() ?? Date()
+        }
+        let sorted = eventsSnap.documents.sorted { date($0) > date($1) }
+        guard let latest = sorted.first, Calendar.current.isDateInToday(date(latest)) else { return }
+
+        let batch = db.batch()
+        batch.deleteDocument(latest.reference)
+        var taskUpdate: [String: Any] = ["eventCount": FieldValue.increment(Int64(-1))]
+        if snapshot.data()?["countDay"] as? String == Trigger.dayKey() {
+            let current = snapshot.data()?["countToday"] as? Int ?? 1
+            taskUpdate["countToday"] = max(0, current - 1)
+        }
+        if sorted.count > 1 {
+            let previous = sorted[1].data()
+            taskUpdate["lastLoggedAt"] = previous["timestamp"] ?? FieldValue.delete()
+            taskUpdate["lastLoggedByUid"] = previous["loggedByUid"] ?? FieldValue.delete()
+        } else {
+            taskUpdate["lastLoggedAt"] = FieldValue.delete()
+            taskUpdate["lastLoggedByUid"] = FieldValue.delete()
+        }
+        batch.updateData(taskUpdate, forDocument: taskRef)
+        try await batch.commit()
+        TagLogGate.release(triggerId)
+        await WidgetSnapshotSync.refreshTrigger(id: triggerId, groupId: groupId)
     }
 
     static func undoToday(triggerId: String, groupId: String) async throws {
@@ -128,6 +178,9 @@ enum EventStore {
         var taskUpdate: [String: Any] = [
             "eventCount": max(0, currentCount - today.count)
         ]
+        if snapshot.data()?["dailyTarget"] != nil {
+            taskUpdate["countToday"] = 0
+        }
         if let latestEarlier {
             let earlier = latestEarlier.data()
             if let timestamp = earlier["timestamp"] {

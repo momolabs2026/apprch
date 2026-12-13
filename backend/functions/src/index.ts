@@ -135,7 +135,8 @@ export const logEvent = functions.https.onCall(async (data, context) => {
 
   // A second log of the same task within 5 seconds is a double tap: keep the first one.
   const lastLogged = (task.lastLoggedAt as admin.firestore.Timestamp | undefined)?.toMillis();
-  if (lastLogged !== undefined && Date.now() - lastLogged < DUPLICATE_LOG_WINDOW_MS) {
+  const counted = task.dailyTarget !== undefined && task.dailyTarget !== null;
+  if (!counted && lastLogged !== undefined && Date.now() - lastLogged < DUPLICATE_LOG_WINDOW_MS) {
     return { sent: 0, duplicate: true };
   }
 

@@ -13,6 +13,8 @@ final class LogUndoCenter {
         let triggerId: String
         let groupId: String
         var alreadyLogged = false
+        /// Counted goals undo one log, not the whole day.
+        var counted = false
 
         var message: String {
             alreadyLogged ? "\(taskName) was already logged just now" : "Logged \(taskName)"
@@ -25,8 +27,8 @@ final class LogUndoCenter {
     private(set) var isUndoing = false
     var errorMessage: String?
 
-    func show(taskName: String, triggerId: String, groupId: String, result: LogResult = .logged) {
-        let item = Item(taskName: taskName, triggerId: triggerId, groupId: groupId, alreadyLogged: result == .alreadyLogged)
+    func show(taskName: String, triggerId: String, groupId: String, result: LogResult = .logged, counted: Bool = false) {
+        let item = Item(taskName: taskName, triggerId: triggerId, groupId: groupId, alreadyLogged: result == .alreadyLogged, counted: counted)
         withAnimation(.snappy) { current = item }
         UIAccessibility.post(notification: .announcement, argument: "\(item.message). Undo available.")
         Task {
@@ -43,7 +45,11 @@ final class LogUndoCenter {
         guard let item = current, !isUndoing else { return }
         isUndoing = true
         do {
-            try await EventStore.undoToday(triggerId: item.triggerId, groupId: item.groupId)
+            if item.counted {
+                try await EventStore.undoOne(triggerId: item.triggerId, groupId: item.groupId)
+            } else {
+                try await EventStore.undoToday(triggerId: item.triggerId, groupId: item.groupId)
+            }
             UIAccessibility.post(notification: .announcement, argument: "Undid \(item.taskName).")
         } catch {
             errorMessage = EventStore.userFacingMessage(for: error)

@@ -298,7 +298,7 @@ struct HomeView: View {
                 return
             }
             let result = try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
-            LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result)
+            LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
             authVM.celebrateLog(groupId: trigger.groupId)
@@ -702,10 +702,11 @@ private struct TriggerListView: View {
             let result = try await EventStore.toggleToday(
                 triggerId: id,
                 groupId: trigger.groupId,
-                currentlyComplete: trigger.isCompletedToday
+                currentlyComplete: trigger.isCompletedToday,
+                counted: trigger.isCounted
             )
             if let result {
-                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result)
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.impactOccurred()
@@ -1330,10 +1331,11 @@ private struct GroupSection: View {
             let result = try await EventStore.toggleToday(
                 triggerId: id,
                 groupId: trigger.groupId,
-                currentlyComplete: trigger.isCompletedToday
+                currentlyComplete: trigger.isCompletedToday,
+                counted: trigger.isCounted
             )
             if let result {
-                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result)
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } catch {

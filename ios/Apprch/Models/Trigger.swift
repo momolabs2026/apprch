@@ -48,6 +48,22 @@ struct Trigger: Identifiable, Codable {
     var defaultView: String?
     /// Counted goals: how many a day.
     var dailyTarget: Int?
+    /// Counted goals: the day `countToday` belongs to ("yyyy-MM-dd", local time).
+    var countDay: String?
+    /// Counted goals: logs so far on `countDay`.
+    var countToday: Int?
+
+    var isCounted: Bool { dailyTarget != nil }
+
+    /// Logs today for a counted goal (0 once the day rolls over).
+    var todayCount: Int {
+        countDay == Trigger.dayKey() ? (countToday ?? 0) : 0
+    }
+
+    static func dayKey(_ date: Date = Date()) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
 
     /// Fresh / Due soon / Overdue, from the last log and the interval. Nil if never done.
     var dueState: DueState? {
@@ -76,6 +92,7 @@ struct Trigger: Identifiable, Codable {
     }
 
     var isCompletedToday: Bool {
+        if let dailyTarget { return todayCount >= max(1, dailyTarget) }
         guard let last = lastLoggedAt?.dateValue() else { return false }
         return Calendar.current.isDateInToday(last)
     }

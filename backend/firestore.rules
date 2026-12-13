@@ -103,9 +103,11 @@ service cloud.firestore {
     }
 
     // A second log of the same task within 5 seconds is a double tap, not a new log.
+    // Counted goals (dailyTarget set) are exempt: quick +1 taps are on purpose.
     function notDuplicateLog(taskId) {
       let task = get(/databases/$(database)/documents/tasks/$(taskId)).data;
-      return task.get('lastLoggedAt', null) == null
+      return task.get('dailyTarget', null) != null
+        || task.get('lastLoggedAt', null) == null
         || request.time > task.lastLoggedAt + duration.value(5, 's');
     }
 

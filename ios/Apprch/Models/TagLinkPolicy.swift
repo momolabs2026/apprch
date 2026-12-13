@@ -38,7 +38,8 @@ enum TagLinkPolicy {
 
 /// One physical tap should log once, even if iOS also hands us the same tag a moment later.
 enum TagLogGate {
-    static let duplicateWindow: TimeInterval = 8
+    /// A second log of the same task this soon is a double tap. Matches firestore.rules and logEvent.
+    static let duplicateWindow: TimeInterval = 5
     private static var last: [String: Date] = [:]
     private static let lock = NSLock()
 

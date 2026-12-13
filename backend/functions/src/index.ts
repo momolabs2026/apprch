@@ -46,6 +46,9 @@ export const createGroup = functions.https.onCall(async (data, context) => {
   return { groupId: groupRef.id, inviteCode, solo };
 });
 
+/** Logs of the same task closer together than this are treated as one. Matches firestore.rules. */
+const DUPLICATE_LOG_WINDOW_MS = 5000;
+
 /** Free groups hold this many members. Keep in sync with firestore.rules and GroupStore.swift. */
 const FREE_GROUP_MEMBER_LIMIT = 2;
 
@@ -129,6 +132,13 @@ export const logEvent = functions.https.onCall(async (data, context) => {
   }
 
   const task = taskDoc.data() ?? {};
+
+  // A second log of the same task within 5 seconds is a double tap: keep the first one.
+  const lastLogged = (task.lastLoggedAt as admin.firestore.Timestamp | undefined)?.toMillis();
+  if (lastLogged !== undefined && Date.now() - lastLogged < DUPLICATE_LOG_WINDOW_MS) {
+    return { sent: 0, duplicate: true };
+  }
+
   if (task.groupId !== groupId) {
     throw new functions.https.HttpsError(
       "permission-denied",

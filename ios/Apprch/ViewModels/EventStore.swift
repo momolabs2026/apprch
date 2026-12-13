@@ -122,6 +122,8 @@ enum EventStore {
         }
         batch.updateData(taskUpdate, forDocument: taskRef)
         try await batch.commit()
+        // Undone on purpose, so logging it again right away is allowed.
+        TagLogGate.release(triggerId)
         await WidgetSnapshotSync.refreshTrigger(id: triggerId, groupId: groupId)
     }
 

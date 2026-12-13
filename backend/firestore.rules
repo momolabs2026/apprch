@@ -102,11 +102,19 @@ service cloud.firestore {
       allow delete: if isMemberOf(resource.data.groupId);
     }
 
+    // A second log of the same task within 5 seconds is a double tap, not a new log.
+    function notDuplicateLog(taskId) {
+      let task = get(/databases/$(database)/documents/tasks/$(taskId)).data;
+      return task.get('lastLoggedAt', null) == null
+        || request.time > task.lastLoggedAt + duration.value(5, 's');
+    }
+
     match /events/{eventId} {
       allow read: if isMemberOf(resource.data.groupId);
       allow create: if isMemberOf(request.resource.data.groupId)
         && request.resource.data.taskId is string
-        && request.resource.data.loggedByUid == request.auth.uid;
+        && request.resource.data.loggedByUid == request.auth.uid
+        && notDuplicateLog(request.resource.data.taskId);
       allow update: if isMemberOf(resource.data.groupId)
         && isMemberOf(request.resource.data.groupId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupId']);

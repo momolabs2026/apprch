@@ -252,6 +252,8 @@ struct HomeView: View {
         let message = pending.count == 1
             ? "\(latest.title) logged"
             : "\(pending.count) tasks logged while you were away"
+        // Instant mode only gave a quiet banner, so this is where the chime and haptic land.
+        CelebrationChime.shared.play()
         celebrate(NFCSuccess(title: "Nice!", message: message) {})
         authVM.celebrateLog(groupId: latest.groupId)
     }
@@ -314,6 +316,7 @@ struct HomeView: View {
                 return
             }
             let result = try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
+            if result == .logged { CelebrationChime.shared.play() }
             LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
@@ -722,10 +725,10 @@ private struct TriggerListView: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }
@@ -1351,9 +1354,10 @@ private struct GroupSection: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }

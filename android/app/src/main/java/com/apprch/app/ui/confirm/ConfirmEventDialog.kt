@@ -27,13 +27,14 @@ fun ConfirmEventDialog(taskId: String, onDismiss: () -> Unit) {
     var didSend by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("Task") }
+    var alreadyLogged by remember { mutableStateOf(false) }
 
     LaunchedEffect(taskId) {
         try {
             val doc = FirebaseFirestore.getInstance().collection("tasks").document(taskId).get().await()
             val groupId = doc.getString("groupId") ?: throw IllegalStateException("This task isn’t available.")
             title = listOfNotNull(doc.getString("icon"), doc.getString("name")).joinToString(" ").ifBlank { "Task" }
-            EventStore.log(taskId, groupId)
+            alreadyLogged = EventStore.log(taskId, groupId) == com.apprch.app.data.LogResult.AlreadyLogged
             didSend = true
         } catch (e: Exception) {
             errorMessage = EventStore.userFacingMessage(e)
@@ -55,7 +56,10 @@ fun ConfirmEventDialog(taskId: String, onDismiss: () -> Unit) {
             Column {
                 when {
                     isSending -> CircularProgressIndicator()
-                    didSend -> Text("Logged", style = MaterialTheme.typography.bodyLarge)
+                    didSend -> Text(
+                        if (alreadyLogged) "Already logged just now" else "Logged",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     else -> errorMessage?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(8.dp))

@@ -389,6 +389,7 @@ struct TriggerDetailView: View {
         do {
             if up {
                 let result = try await EventStore.log(triggerId: id, groupId: trigger.groupId, countUp: true)
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: true)
             } else {
                 try await EventStore.undoOne(triggerId: id, groupId: trigger.groupId)

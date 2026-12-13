@@ -1,6 +1,8 @@
 package com.apprch.app.ui.home
 
 import android.Manifest
+import android.widget.Toast
+import com.apprch.app.data.LogResult
 import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -336,19 +338,38 @@ private fun TaskList(
                             supportingContent = { Text(activityText(task, names[task.lastLoggedByUid])) },
                             modifier = Modifier.weight(1f)
                         )
+                        if (task.isCounted) {
+                            Text(
+                                "${task.todayCount}/${task.dailyTarget}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                         IconButton(onClick = {
                             scope.launch {
                                 try {
-                                    EventStore.toggleToday(task.id, task.groupId, task.isCompletedToday)
+                                    val result = EventStore.toggleToday(
+                                        task.id, task.groupId, task.isCompletedToday, counted = task.isCounted
+                                    )
+                                    if (result == LogResult.AlreadyLogged) {
+                                        Toast.makeText(context, "${task.name} was already logged just now", Toast.LENGTH_SHORT).show()
+                                    }
                                 } catch (e: Exception) {
                                     toggleError = EventStore.userFacingMessage(e)
                                 }
                             }
                         }) {
                             Icon(
-                                imageVector = if (task.isCompletedToday) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
-                                contentDescription = if (task.isCompletedToday) "Mark not done today" else "Mark done today",
-                                tint = if (task.isCompletedToday) task.accent else Color.Unspecified
+                                imageVector = when {
+                                    task.isCompletedToday -> Icons.Filled.CheckCircle
+                                    task.isCounted -> Icons.Filled.Add
+                                    else -> Icons.Outlined.Circle
+                                },
+                                contentDescription = when {
+                                    task.isCounted -> "Add one to ${task.name}, ${task.todayCount} of ${task.dailyTarget} today"
+                                    task.isCompletedToday -> "Mark not done today"
+                                    else -> "Mark done today"
+                                },
+                                tint = if (task.isCompletedToday || task.isCounted) task.accent else Color.Unspecified
                             )
                         }
                     }

@@ -46,6 +46,7 @@ class AppViewModel : ViewModel() {
             val user = firebaseAuth.currentUser
             if (user == null) {
                 userListener?.remove()
+                com.apprch.app.plus.PlusStore.signedOut()
                 _state.value = AppState.Unauthenticated
                 WidgetSnapshotStore.clear(ApprchApplication.appContext)
                 viewModelScope.launch {
@@ -55,6 +56,9 @@ class AppViewModel : ViewModel() {
                 observeUserDoc(user.uid)
                 viewModelScope.launch {
                     runCatching { FcmTokenManager.upsertCurrentToken() }
+                }
+                viewModelScope.launch {
+                    runCatching { com.apprch.app.plus.PlusStore.start(ApprchApplication.appContext, user.uid) }
                 }
             }
         }

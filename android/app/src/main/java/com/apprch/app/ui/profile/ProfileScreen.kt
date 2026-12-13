@@ -264,6 +264,18 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                 )
             }
 
+            run {
+                val isPlus by com.apprch.app.plus.PlusStore.isPlus.collectAsState()
+                var showPlus by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { showPlus = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.apprch.app.R.string.plus_profile_row) +
+                            if (isPlus) " · " + androidx.compose.ui.res.stringResource(com.apprch.app.R.string.plus_profile_active) else ""
+                    )
+                }
+                if (showPlus) com.apprch.app.plus.PaywallDialog { showPlus = false }
+            }
+
             Text("Appearance", style = MaterialTheme.typography.titleSmall)
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 AppAppearance.entries.forEachIndexed { index, option ->

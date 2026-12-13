@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +30,10 @@ import java.util.Date
 @Composable
 fun ContributionGraph(events: List<TaskEvent>, accent: Color) {
     val calendar = Calendar.getInstance()
-    val days = remember { daysInPastYear(calendar) }
+    // Free shows about 90 days; Plus the full year.
+    val isPlus by com.apprch.app.plus.PlusStore.isPlus.collectAsState()
+    val showWeeks = com.apprch.app.plus.PlusRules.historyWeeks(isPlus)
+    val days = remember(showWeeks) { daysInPastYear(calendar).takeLast(showWeeks * 7) }
     val counts = remember(events) {
         events.groupingBy { startOfDay(it.date) }.eachCount()
     }

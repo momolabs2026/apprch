@@ -42,6 +42,8 @@ fun GroupSetupScreen(onSignOut: () -> Unit) {
     var inviteCode by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var paywall by remember { mutableStateOf<com.apprch.app.plus.PlusFeature?>(null) }
+    paywall?.let { com.apprch.app.plus.PaywallDialog(it) { paywall = null } }
 
     Column(
         modifier = Modifier
@@ -83,6 +85,7 @@ fun GroupSetupScreen(onSignOut: () -> Unit) {
                                 GroupStore.create(name = "Solo", solo = true)
                             } catch (e: Exception) {
                                 errorMessage = GroupStore.userFacingMessage(e)
+                                if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                             }
                             isLoading = false
                         }
@@ -126,6 +129,7 @@ fun GroupSetupScreen(onSignOut: () -> Unit) {
                                 GroupStore.create(name = groupName.trim(), solo = false)
                             } catch (e: Exception) {
                                 errorMessage = GroupStore.userFacingMessage(e)
+                                if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                             }
                         isLoading = false
                     }
@@ -151,6 +155,7 @@ fun GroupSetupScreen(onSignOut: () -> Unit) {
                                 GroupStore.join(inviteCode.trim())
                             } catch (e: Exception) {
                                 errorMessage = GroupStore.userFacingMessage(e)
+                                if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                             }
                         isLoading = false
                     }

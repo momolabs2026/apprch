@@ -135,3 +135,13 @@ Changes go through a PR into `staging`. `@momolabs2026` reviews and merges in Gi
 ## License
 
 MIT
+
+## Apprch Plus (RevenueCat)
+
+Logging stays free. Plus (entitlement `plus`) unlocks 3+ people per group, 2+ groups, every task view, full history + CSV export, more than one task widget, and who-does-what stats.
+
+- **Keys are never committed.** iOS: copy `ios/Apprch/Plus/RevenueCat.example.plist` to `RevenueCat.plist` (gitignored), fill in the public Apple SDK key, and add it to the Apprch target. Android: copy the lines from `android/local.properties.example` into `android/local.properties`. Without a key the apps run as free.
+- **Products:** `apprch_plus_monthly` ($3.99), `apprch_plus_yearly` ($29.99), optional `apprch_plus_lifetime`, with a 14-day free trial set up as an intro offer in App Store Connect / Play Console. Put them in RevenueCat's current offering, attached to the `plus` entitlement.
+- The Firebase uid is the RevenueCat app user id.
+- **Paywall copy:** `ios/Apprch/Plus/PlusCopy.strings` and `android/app/src/main/res/values/plus_strings.xml`.
+- **Server side (TODO):** a RevenueCat webhook should set the `plus` custom claim on the user and `plus: true` on groups they own. The rules and `joinGroup` already read both.

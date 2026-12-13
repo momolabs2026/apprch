@@ -9,33 +9,57 @@ enum HomeWidgetStyle: String, Codable, CaseIterable, Identifiable {
     case heatmap
     case today
     case lastDone
+    case freshness
+    case weekStrip
+    case fillGoal
+    case whoDidIt
+    case statusCard
 
     var id: String { rawValue }
 
+    /// The visualization-library view this style draws, if it's one of those.
+    var viewKind: TaskViewKind? {
+        switch self {
+        case .heatmap: return .heatmap
+        case .freshness: return .freshness
+        case .weekStrip: return .weekStrip
+        case .fillGoal: return .fillGoal
+        case .whoDidIt: return .whoDidIt
+        case .statusCard: return .statusCard
+        case .summary, .today, .lastDone: return nil
+        }
+    }
+
     var title: String {
+        if let viewKind, self != .heatmap { return viewKind.title }
         switch self {
         case .summary: return "Today summary"
         case .heatmap: return "Heatmap"
         case .today: return "Done today"
         case .lastDone: return "Last done"
+        default: return ""
         }
     }
 
     var subtitle: String {
+        if let viewKind, self != .heatmap { return viewKind.subtitle }
         switch self {
         case .summary: return "How many tasks are done today, with the streak"
-        case .heatmap: return "Every day it was done over the last year"
+        case .heatmap: return "Every day it was done over the last 16 weeks"
         case .today: return "Done today or not, with the streak"
         case .lastDone: return "Who did it last, and when"
+        default: return ""
         }
     }
 
     var systemImage: String {
+        if let viewKind, self != .heatmap { return viewKind.systemImage }
         switch self {
         case .summary: return "circle.dashed"
         case .heatmap: return "square.grid.3x3.fill"
         case .today: return "checkmark.circle"
         case .lastDone: return "clock"
+        default: return "square"
         }
     }
 }
@@ -277,8 +301,17 @@ struct HomeDashboardView: View {
             }
 
             switch widget.style {
-            case .heatmap:
-                ContributionGraphView(events: taskEvents, accent: task.accent)
+            case .heatmap, .freshness, .weekStrip, .fillGoal, .whoDidIt, .statusCard:
+                TaskVisualView(
+                    kind: widget.style.viewKind ?? .heatmap,
+                    trigger: task,
+                    events: taskEvents,
+                    names: Dictionary(
+                        (members[widget.spaceId] ?? []).map { ($0.id, $0.firstName) },
+                        uniquingKeysWith: { first, _ in first }
+                    ),
+                    myUid: uid
+                )
             case .today:
                 todayBody(task: task, events: taskEvents)
             case .lastDone:

@@ -24,6 +24,8 @@ struct TriggerDetailView: View {
     @State private var instantTarget: InstantLogTarget?
     @State private var instantTags: Set<String> = []
     @State private var viewError: String?
+    @State private var paywallReason: PlusFeature?
+    @ObservedObject private var plus = PlusStore.shared
     @State private var counting = false
     @StateObject private var nfc = NFCTagController()
     @Environment(\.dismiss) private var dismiss
@@ -75,7 +77,9 @@ struct TriggerDetailView: View {
 
                 Picker(selection: viewBinding) {
                     ForEach(TaskViewKind.allCases) { kind in
-                        Label(kind.title, systemImage: kind.systemImage).tag(kind)
+                        let locked = !plus.isPlus && !PlusRules.isViewFree(kind, templateDefault: trigger.templateViewKind)
+                        Label(locked ? "\(kind.title) · Plus" : kind.title,
+                              systemImage: locked ? "lock.fill" : kind.systemImage).tag(kind)
                     }
                 } label: {
                     Text("Show as")
@@ -91,8 +95,29 @@ struct TriggerDetailView: View {
                     Text(historyError)
                         .foregroundStyle(.red)
                 } else {
-                    ContributionGraphView(events: events, accent: trigger.accent)
+                    ContributionGraphView(events: events, accent: trigger.accent,
+                                          weeks: PlusRules.historyWeeks(userHasPlus: plus.isPlus))
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    HStack {
+                        if !plus.isPlus {
+                            Button("Full history") { paywallReason = .fullHistory }
+                                .font(.footnote)
+                        }
+                        Spacer()
+                        if plus.isPlus {
+                            ShareLink(item: HistoryExport.csv(task: trigger, events: events, names: userNames),
+                                      preview: SharePreview("\(trigger.name) history.csv")) {
+                                Label("Export CSV", systemImage: "square.and.arrow.up")
+                            }
+                            .font(.footnote)
+                        } else {
+                            Button { paywallReason = .csvExport } label: {
+                                Label("Export CSV", systemImage: "lock.fill")
+                            }
+                            .font(.footnote)
+                        }
+                    }
+                    .buttonStyle(.borderless)
                     if trigger.visualization == .counter {
                         HStack {
                             Text("Total")
@@ -282,6 +307,9 @@ struct TriggerDetailView: View {
             Text(renameError ?? "")
         }
         .navigationTitle("")
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -369,6 +397,10 @@ struct TriggerDetailView: View {
             get: { trigger.viewKind },
             set: { kind in
                 guard let id = trigger.id else { return }
+                if !plus.isPlus && !PlusRules.isViewFree(kind, templateDefault: trigger.templateViewKind) {
+                    paywallReason = kind == .whoDidIt ? .personSplit : .moreViews
+                    return
+                }
                 trigger.defaultView = kind.rawValue
                 Task {
                     do {

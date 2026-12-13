@@ -3,20 +3,22 @@ import SwiftUI
 struct ContributionGraphView: View {
     let events: [TriggerEvent]
     let accent: Color
+    /// 53 is a year. Cards show 12–16 weeks.
+    var weeks: Int = 53
 
     private let cell: CGFloat = 16
     private let gap: CGFloat = 4
 
     var body: some View {
         let calendar = Calendar.current
-        let days = Self.daysInPastYear(calendar: calendar)
+        let days = Self.days(weeks: weeks, calendar: calendar)
         let counts = Self.countsByDay(events: events, calendar: calendar)
         let weeks = Array(days.chunked(into: 7).reversed())
         let total = days.reduce(0) { $0 + (counts[$1] ?? 0) }
         let today = calendar.startOfDay(for: Date())
 
         VStack(alignment: .leading, spacing: 12) {
-            Text(total == 1 ? "1 time in the last year" : "\(total) times in the last year")
+            Text(Self.totalText(total, weeks: self.weeks))
                 .font(.subheadline.weight(.medium))
 
             HStack(alignment: .top, spacing: 8) {
@@ -101,15 +103,20 @@ struct ContributionGraphView: View {
         }
     }
 
-    private static func daysInPastYear(calendar: Calendar) -> [Date] {
+    private static func totalText(_ total: Int, weeks: Int) -> String {
+        let span = weeks >= 52 ? "the last year" : "the last \(weeks) weeks"
+        return total == 1 ? "1 time in \(span)" : "\(total) times in \(span)"
+    }
+
+    private static func days(weeks: Int, calendar: Calendar) -> [Date] {
         let today = calendar.startOfDay(for: Date())
         let weekday = calendar.component(.weekday, from: today)
         let daysFromWeekStart = (weekday - calendar.firstWeekday + 7) % 7
         guard let endOfWeek = calendar.date(byAdding: .day, value: 6 - daysFromWeekStart, to: today),
-              let start = calendar.date(byAdding: .day, value: -(53 * 7 - 1), to: endOfWeek) else {
+              let start = calendar.date(byAdding: .day, value: -(weeks * 7 - 1), to: endOfWeek) else {
             return []
         }
-        return (0..<(53 * 7)).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        return (0..<(weeks * 7)).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
     private static func countsByDay(events: [TriggerEvent], calendar: Calendar) -> [Date: Int] {

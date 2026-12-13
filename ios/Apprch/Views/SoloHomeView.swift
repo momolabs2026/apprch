@@ -425,9 +425,8 @@ struct TaskRow: View {
                             if let due = trigger.dueState {
                                 DuePill(state: due)
                             }
-                            if !week.isEmpty {
-                                WeekDots(days: week, accent: trigger.accent)
-                            }
+                            // A small version of the task's main view (week dots, freshness bar, 3/8…).
+                            TaskVisualCompact(kind: trigger.viewKind, trigger: trigger, week: week)
                             if showStreaks && streak >= 2 {
                                 HStack(spacing: 2) {
                                     StreakFlame(size: 12)
@@ -455,6 +454,11 @@ struct TaskRow: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white)
+                    } else if trigger.isCounted {
+                        // Counted goals count up one per tap.
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(trigger.accent)
                     }
                 }
                 .frame(width: 30, height: 30)
@@ -463,7 +467,11 @@ struct TaskRow: View {
             }
             .buttonStyle(.plain)
             .disabled(isToggling)
-            .accessibilityLabel(trigger.isCompletedToday ? "Mark \(trigger.name) not done today" : "Mark \(trigger.name) done today")
+            .accessibilityLabel(
+                trigger.isCounted
+                    ? "Add one to \(trigger.name), \(trigger.todayCount) of \(trigger.dailyTarget ?? 0) today"
+                    : trigger.isCompletedToday ? "Mark \(trigger.name) not done today" : "Mark \(trigger.name) done today"
+            )
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)

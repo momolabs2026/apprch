@@ -12,6 +12,11 @@ final class LogUndoCenter {
         let taskName: String
         let triggerId: String
         let groupId: String
+        var alreadyLogged = false
+
+        var message: String {
+            alreadyLogged ? "\(taskName) was already logged just now" : "Logged \(taskName)"
+        }
     }
 
     static let visibleSeconds: Double = 5
@@ -20,10 +25,10 @@ final class LogUndoCenter {
     private(set) var isUndoing = false
     var errorMessage: String?
 
-    func show(taskName: String, triggerId: String, groupId: String) {
-        let item = Item(taskName: taskName, triggerId: triggerId, groupId: groupId)
+    func show(taskName: String, triggerId: String, groupId: String, result: LogResult = .logged) {
+        let item = Item(taskName: taskName, triggerId: triggerId, groupId: groupId, alreadyLogged: result == .alreadyLogged)
         withAnimation(.snappy) { current = item }
-        UIAccessibility.post(notification: .announcement, argument: "Logged \(taskName). Undo available.")
+        UIAccessibility.post(notification: .announcement, argument: "\(item.message). Undo available.")
         Task {
             try? await Task.sleep(for: .seconds(Self.visibleSeconds))
             if current == item, !isUndoing { dismiss() }
@@ -56,7 +61,7 @@ struct LogUndoToast: View {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(ApprchTheme.accent)
-                Text("Logged \(item.taskName)")
+                Text(item.message)
                     .font(ApprchFont.subhead(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)

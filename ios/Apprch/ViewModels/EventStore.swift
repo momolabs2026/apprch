@@ -2,12 +2,20 @@ import Foundation
 import FirebaseAuth
 import FirebaseFirestore
 
+/// What a log attempt did.
+enum LogResult: Equatable {
+    case logged
+    /// Someone (you or a group member) logged it seconds ago, so this one was folded into theirs.
+    case alreadyLogged
+}
+
 enum EventStore {
-    static func log(triggerId: String, groupId: String) async throws {
+    @discardableResult
+    static func log(triggerId: String, groupId: String) async throws -> LogResult {
         guard let uid = Auth.auth().currentUser?.uid else {
             throw EventStoreError.signedOut
         }
-        guard TagLogGate.claim(triggerId) else { return }
+        guard TagLogGate.claim(triggerId) else { return .alreadyLogged }
 
         let db = Firestore.firestore()
         let taskRef = db.collection("tasks").document(triggerId)
@@ -45,18 +53,30 @@ enum EventStore {
         do {
             try await batch.commit()
         } catch {
+            // The rules turn away a second log within 5 seconds (say, two people tapping at once).
+            // That's not a failure: the task is logged, by whoever was first.
+            if await loggedMomentsAgo(taskRef) { return .alreadyLogged }
             TagLogGate.release(triggerId)
             throw error
         }
         await WidgetSnapshotSync.refreshTrigger(id: triggerId, groupId: groupId)
+        return .logged
     }
 
-    static func toggleToday(triggerId: String, groupId: String, currentlyComplete: Bool) async throws {
+    private static func loggedMomentsAgo(_ taskRef: DocumentReference) async -> Bool {
+        guard let snapshot = try? await taskRef.getDocument(source: .server),
+              let last = (snapshot.data()?["lastLoggedAt"] as? Timestamp)?.dateValue() else { return false }
+        return Date().timeIntervalSince(last) < TagLogGate.duplicateWindow + 5
+    }
+
+    /// Nil when it undid today's log.
+    @discardableResult
+    static func toggleToday(triggerId: String, groupId: String, currentlyComplete: Bool) async throws -> LogResult? {
         if currentlyComplete {
             try await undoToday(triggerId: triggerId, groupId: groupId)
-        } else {
-            try await log(triggerId: triggerId, groupId: groupId)
+            return nil
         }
+        return try await log(triggerId: triggerId, groupId: groupId)
     }
 
     static func undoToday(triggerId: String, groupId: String) async throws {

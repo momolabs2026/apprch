@@ -297,8 +297,8 @@ struct HomeView: View {
                 authVM.orphanTagTaskId = triggerId
                 return
             }
-            try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
-            LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId)
+            let result = try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
+            LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
             authVM.celebrateLog(groupId: trigger.groupId)
@@ -699,13 +699,13 @@ private struct TriggerListView: View {
         guard let id = trigger.id else { return }
         togglingId = id
         do {
-            try await EventStore.toggleToday(
+            let result = try await EventStore.toggleToday(
                 triggerId: id,
                 groupId: trigger.groupId,
                 currentlyComplete: trigger.isCompletedToday
             )
-            if !trigger.isCompletedToday {
-                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId)
+            if let result {
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result)
             }
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.impactOccurred()
@@ -1327,13 +1327,13 @@ private struct GroupSection: View {
         guard let id = trigger.id else { return }
         togglingId = id
         do {
-            try await EventStore.toggleToday(
+            let result = try await EventStore.toggleToday(
                 triggerId: id,
                 groupId: trigger.groupId,
                 currentlyComplete: trigger.isCompletedToday
             )
-            if !trigger.isCompletedToday {
-                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId)
+            if let result {
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result)
             }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } catch {

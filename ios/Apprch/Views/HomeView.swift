@@ -213,6 +213,22 @@ struct HomeView: View {
         .tint(ApprchTheme.accent)
         .environment(\.celebrateNFC, celebrate)
         .environment(\.nfcSuccess, nfcSuccess)
+        .overlay(alignment: .bottom) {
+            // Sits just above the tab bar.
+            LogUndoToast()
+                .padding(.bottom, 84)
+        }
+        .alert(
+            "Couldn’t undo",
+            isPresented: Binding(
+                get: { LogUndoCenter.shared.errorMessage != nil },
+                set: { if !$0 { LogUndoCenter.shared.errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(LogUndoCenter.shared.errorMessage ?? "")
+        }
         .overlay {
             if let nfcSuccess {
                 NFCSuccessView(success: nfcSuccess) {
@@ -282,6 +298,7 @@ struct HomeView: View {
                 return
             }
             try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
+            LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
             authVM.celebrateLog(groupId: trigger.groupId)
@@ -687,6 +704,9 @@ private struct TriggerListView: View {
                 groupId: trigger.groupId,
                 currentlyComplete: trigger.isCompletedToday
             )
+            if !trigger.isCompletedToday {
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId)
+            }
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.impactOccurred()
         } catch {
@@ -1312,6 +1332,9 @@ private struct GroupSection: View {
                 groupId: trigger.groupId,
                 currentlyComplete: trigger.isCompletedToday
             )
+            if !trigger.isCompletedToday {
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId)
+            }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)

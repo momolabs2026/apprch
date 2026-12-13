@@ -43,12 +43,14 @@
       const copy = document.getElementById("copy");
       const hint = document.getElementById("hint");
       if (parts[0] === "t" && parts[1]) {
-        copy.textContent = "This tag is ready. Open Apprch to log it.";
-        open.href = "apprch://open?id=" + encodeURIComponent(parts[1]);
+        const appURL = "apprch://open?id=" + encodeURIComponent(parts[1]);
+        copy.textContent = "Opening this task in Apprch…";
+        open.href = appURL;
         open.hidden = false;
         hint.hidden = false;
-        hint.textContent =
-          "If Apprch didn’t open, tap the button. Then hold the tag again, or open the Task in the app and tap Log.";
+        hint.textContent = "If Apprch didn’t open, tap the button.";
+        const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent);
+        if (isAppleMobile) window.location.replace(appURL);
       }
     </script>
   </body>

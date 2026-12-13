@@ -7,6 +7,12 @@ struct CreateTriggerView: View {
     let groupId: String
     let solo: Bool
     var editing: Trigger? = nil
+    /// Set when a sticker was already linked to this ID during the scan, so there is no Tag link step.
+    var linkedTaskId: String? = nil
+    /// Opens the task screen once a new task is on a sticker.
+    var onOpenTask: ((String) -> Void)? = nil
+    /// A quick-start suggestion that fills in the name, icon and color.
+    var starter: StarterTask? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -17,16 +23,26 @@ struct CreateTriggerView: View {
     @State private var visualization: VisualizationType
     @State private var accentHex: String
 
-    init(groupId: String, solo: Bool, editing: Trigger? = nil) {
+    init(
+        groupId: String,
+        solo: Bool,
+        editing: Trigger? = nil,
+        linkedTaskId: String? = nil,
+        onOpenTask: ((String) -> Void)? = nil,
+        starter: StarterTask? = nil
+    ) {
         self.groupId = groupId
         self.solo = solo
         self.editing = editing
-        _name = State(initialValue: editing?.name ?? "")
-        _icon = State(initialValue: editing?.icon ?? "📌")
-        _notificationMessage = State(initialValue: editing?.notificationMessage ?? "")
+        self.linkedTaskId = linkedTaskId
+        self.onOpenTask = onOpenTask
+        self.starter = starter
+        _name = State(initialValue: editing?.name ?? starter?.name ?? "")
+        _icon = State(initialValue: editing?.icon ?? starter?.icon ?? "📌")
+        _notificationMessage = State(initialValue: editing?.notificationMessage ?? starter.map { "\($0.icon) \($0.name)" } ?? "")
         _messageEdited = State(initialValue: editing != nil)
         _visualization = State(initialValue: editing?.visualization ?? .log)
-        _accentHex = State(initialValue: editing?.accentColorHex ?? TriggerAccent.fallbackHex)
+        _accentHex = State(initialValue: editing?.accentColorHex ?? starter?.accentHex ?? TriggerAccent.fallbackHex)
     }
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -47,6 +63,16 @@ struct CreateTriggerView: View {
 
     private var form: some View {
         Form {
+            if linkedTaskId != nil, editing == nil {
+                Section {
+                    Label("Tag linked", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text("Save to finish. If you cancel, scan the same tag again to pick up where you left off.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Name") {
                 TextField("e.g. Took out the trash", text: $name)
                     .onChange(of: name) { _, newValue in
@@ -104,10 +130,10 @@ struct CreateTriggerView: View {
                     Text(editing.tagURLString)
                         .font(.footnote.monospaced())
                         .textSelection(.enabled)
-                    Text("Write this onto a tag. Tapping it later opens Apprch and logs the Task.")
+                    Text("Link this onto a tag. The same task can live on more than one tag, and clearing a tag does not delete the task.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    NFCWriteButton(urlString: editing.tagURLString)
+                    NFCWriteButton(urlString: editing.tagURLString, taskName: editing.name)
                     Button {
                         UIPasteboard.general.string = editing.tagURLString
                         copied = true
@@ -169,7 +195,7 @@ struct CreateTriggerView: View {
                 .font(.system(size: 64))
             Text(name.isEmpty ? "Task created" : name)
                 .font(.title2.bold())
-            Text("Hold your iPhone on a tag to write this Task. Tapping the tag later opens Apprch and logs it.")
+            Text("Hold your iPhone on a tag to link this task. You can link the same task onto another tag later.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -183,7 +209,10 @@ struct CreateTriggerView: View {
                 .padding(.horizontal)
 
             VStack(spacing: 12) {
-                NFCWriteButton(urlString: url)
+                NFCWriteButton(urlString: url, onLinked: {
+                    dismiss()
+                    onOpenTask?(triggerId)
+                }, taskName: name)
                 Button {
                     UIPasteboard.general.string = url
                 } label: {
@@ -237,9 +266,18 @@ struct CreateTriggerView: View {
                 data["createdByUid"] = uid
                 data["createdAt"] = FieldValue.serverTimestamp()
                 data["eventCount"] = 0
-                let ref = Firestore.firestore().collection("tasks").document()
-                try await ref.setData(data)
-                createdTriggerId = ref.documentID
+                let tasks = Firestore.firestore().collection("tasks")
+                if let linkedTaskId {
+                    data["tags"] = TaskTags.initial(tagId: TagDrafts.tagId(for: linkedTaskId) ?? TaskTags.fallbackId())
+                    try await tasks.document(linkedTaskId).setData(data)
+                    TagDrafts.forget(linkedTaskId)
+                    dismiss()
+                    onOpenTask?(linkedTaskId)
+                } else {
+                    let ref = tasks.document()
+                    try await ref.setData(data)
+                    createdTriggerId = ref.documentID
+                }
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -253,4 +291,19 @@ struct CreateTriggerView: View {
             set: { accentHex = $0.hexString() }
         )
     }
+}
+
+/// A ready-made task people can start from. Later these can come from what people use most.
+struct StarterTask: Identifiable, Hashable {
+    let name: String
+    let icon: String
+    let accentHex: String
+    var id: String { name }
+
+    static let quickStart: [StarterTask] = [
+        StarterTask(name: "Take vitamins", icon: "💊", accentHex: "#E91E63"),
+        StarterTask(name: "Drink water", icon: "💧", accentHex: "#3498DB"),
+        StarterTask(name: "Water plants", icon: "🌱", accentHex: "#2ECC71"),
+        StarterTask(name: "Tidy up", icon: "🧹", accentHex: "#E67E22"),
+    ]
 }

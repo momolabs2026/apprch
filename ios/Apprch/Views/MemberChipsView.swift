@@ -10,18 +10,21 @@ struct MemberChipsView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(members) { member in
-                    HStack(spacing: 6) {
-                        MemberAvatar(member: member, size: 22)
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    HStack(spacing: 8) {
+                        MemberAvatar(member: member, size: 24, tint: MemberAvatar.tint(at: index))
                         Text(member.name)
-                            .font(.caption.weight(.medium))
+                            .font(ApprchFont.footnote(.semibold))
+                            .foregroundStyle(ApprchTheme.ink)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                    .padding(.leading, 6)
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 4)
+                    .background(ApprchTheme.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(ApprchTheme.hairline))
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 24)
         }
         .task(id: groupId) {
             listener?.remove()
@@ -42,6 +45,19 @@ struct MemberChipsView: View {
 struct MemberAvatar: View {
     let member: SpaceMember
     var size: CGFloat = 28
+    /// Fill behind the initial when there's no photo.
+    var tint: Color?
+
+    private static let tints = [
+        ApprchColor.Tertiary.c200,
+        ApprchColor.Secondary.c500,
+        ApprchColor.Primary.c200,
+        ApprchColor.Secondary.c200,
+    ]
+
+    static func tint(at index: Int) -> Color {
+        tints[index % tints.count]
+    }
 
     var body: some View {
         ZStack {
@@ -49,6 +65,8 @@ struct MemberAvatar: View {
                 Image(uiImage: photo)
                     .resizable()
                     .scaledToFill()
+            } else if let tint {
+                Circle().fill(tint)
             } else {
                 Circle().fill(Color.secondary.opacity(0.25))
                 Text(member.initial)

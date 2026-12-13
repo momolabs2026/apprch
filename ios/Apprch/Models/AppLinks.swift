@@ -4,6 +4,7 @@ enum AppLinks {
     static let tagHostCandidates = ["apprch.app", "www.apprch.app", "apprch.web.app"]
 
     static func triggerId(from url: URL) -> String? {
+        guard accepts(url) else { return nil }
         if let id = queryTriggerId(from: url) { return id }
 
         let pathParts = url.pathComponents.filter { $0 != "/" }
@@ -21,6 +22,14 @@ enum AppLinks {
         }
 
         return nil
+    }
+
+    /// https links have to be on a claimed Apprch host. Anything else is a website, and iOS opens Safari.
+    private static func accepts(_ url: URL) -> Bool {
+        if url.scheme?.lowercased() == "apprch" { return true }
+        guard url.scheme?.lowercased() == "https" || url.scheme?.lowercased() == "http" else { return false }
+        guard let host = url.host?.lowercased() else { return false }
+        return tagHostCandidates.contains(host)
     }
 
     private static func queryTriggerId(from url: URL) -> String? {

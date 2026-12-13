@@ -7,11 +7,19 @@ enum EventStore {
         guard let uid = Auth.auth().currentUser?.uid else {
             throw EventStoreError.signedOut
         }
+        guard TagLogGate.claim(triggerId) else { return }
 
         let db = Firestore.firestore()
         let taskRef = db.collection("tasks").document(triggerId)
-        let snapshot = try await taskRef.getDocument()
+        let snapshot: DocumentSnapshot
+        do {
+            snapshot = try await taskRef.getDocument()
+        } catch {
+            TagLogGate.release(triggerId)
+            throw error
+        }
         guard snapshot.exists, snapshot.data()?["groupId"] as? String == groupId else {
+            TagLogGate.release(triggerId)
             throw EventStoreError.unavailable
         }
 
@@ -34,7 +42,12 @@ enum EventStore {
             ],
             forDocument: taskRef
         )
-        try await batch.commit()
+        do {
+            try await batch.commit()
+        } catch {
+            TagLogGate.release(triggerId)
+            throw error
+        }
         await WidgetSnapshotSync.refreshTrigger(id: triggerId, groupId: groupId)
     }
 

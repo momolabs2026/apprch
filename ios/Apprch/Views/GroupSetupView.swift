@@ -1,8 +1,15 @@
+import FirebaseAuth
+import Lottie
 import SwiftUI
 
 struct GroupSetupView: View {
     @EnvironmentObject var authVM: AuthViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var reviewMode = false
+    var onReviewDone: () -> Void = {}
+
+    @State private var showsAboutYou: Bool
     @State private var mode: Mode = .choose
     @State private var groupName = ""
     @State private var inviteCode = ""
@@ -11,95 +18,157 @@ struct GroupSetupView: View {
 
     enum Mode { case choose, create, join }
 
+    init(reviewMode: Bool = false, onReviewDone: @escaping () -> Void = {}) {
+        self.reviewMode = reviewMode
+        self.onReviewDone = onReviewDone
+        _showsAboutYou = State(initialValue: reviewMode || !SurveyStore.isDone(uid: Auth.auth().currentUser?.uid))
+    }
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 32) {
-                Spacer()
-                VStack(spacing: 8) {
-                    Text(title)
-                        .font(.title.bold())
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+        if showsAboutYou {
+            AboutYouView(savesAnswers: !reviewMode) {
+                if !reviewMode {
+                    SurveyStore.markDone(uid: Auth.auth().currentUser?.uid)
                 }
-
-                switch mode {
-                case .choose:
-                    VStack(spacing: 16) {
-                        Button("Use solo") {
-                            Task { await startSolo() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .frame(maxWidth: .infinity)
-                        .disabled(isLoading)
-
-                        Button("Create a group") {
-                            withAnimation { mode = .create }
-                        }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
-                        .disabled(isLoading)
-
-                        Button("Join with invite code") {
-                            withAnimation { mode = .join }
-                        }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
-                        .disabled(isLoading)
-
-                        if isLoading {
-                            ProgressView()
-                        }
-                        errorLabel
-                    }
-                    .padding(.horizontal)
-
-                case .create:
-                    VStack(spacing: 16) {
-                        TextField("Group name (e.g. The Delfinos)", text: $groupName)
-                            .textFieldStyle(.roundedBorder)
-                            .onChange(of: groupName) { _, newValue in
-                                if newValue.count > GroupStore.maxNameLength {
-                                    groupName = GroupStore.limitName(newValue)
-                                    errorMessage = "Group name is too long!"
-                                }
-                            }
-
-                        errorLabel
-                        submitButton("Create group") { await createGroup() }
-                        backButton
-                    }
-                    .padding(.horizontal)
-
-                case .join:
-                    VStack(spacing: 16) {
-                        TextField("Invite code", text: $inviteCode)
-                            .textFieldStyle(.roundedBorder)
-                            .textCase(.uppercase)
-                            .textInputAutocapitalization(.characters)
-
-                        errorLabel
-                        submitButton("Join group") { await joinGroup() }
-                        backButton
-                    }
-                    .padding(.horizontal)
-                }
-
-                Spacer()
+                showsAboutYou = false
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Sign out") { try? authVM.signOut() }
-                        .font(.footnote)
+            .transition(.opacity)
+        } else {
+            setup
+                .transition(.opacity)
+        }
+    }
+
+    private var setup: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button(reviewMode ? "Done" : "Sign out") {
+                    if reviewMode {
+                        onReviewDone()
+                    } else {
+                        try? authVM.signOut()
+                    }
+                }
+                .buttonStyle(.apprchLink(font: ApprchFont.footnote(.semibold)))
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    VStack(spacing: 32) {
+                        header
+                        content
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 120)
+
+                    animation
+                        .padding(.top, mode.animationSpacing)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(ApprchTheme.paper.ignoresSafeArea())
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .font(ApprchFont.title())
+                .foregroundStyle(ApprchTheme.ink)
+            Text(subtitle)
+                .font(ApprchFont.subhead())
+                .foregroundStyle(ApprchTheme.inkSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch mode {
+        case .choose:
+            VStack(spacing: 16) {
+                Button {
+                    Task { await startSolo() }
+                } label: {
+                    loadingLabel("Use solo")
+                }
+                .buttonStyle(.apprchPrimary)
+
+                Button {
+                    withAnimation { mode = .create }
+                } label: {
+                    Text("Create a group").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.apprchSecondary)
+
+                Button {
+                    withAnimation { mode = .join }
+                } label: {
+                    Text("Join with invite code").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.apprchSecondary)
+
+                errorLabel
+            }
+            .disabled(isLoading)
+
+        case .create:
+            VStack(spacing: 32) {
+                ApprchUnderlineField(placeholder: "Group name (e.g. The Appi Friends)", text: $groupName)
+                    .onChange(of: groupName) { _, newValue in
+                        if newValue.count > GroupStore.maxNameLength {
+                            groupName = GroupStore.limitName(newValue)
+                            errorMessage = "Group name is too long!"
+                        }
+                    }
+                    .submitLabel(.done)
+                    .onSubmit { Task { await createGroup() } }
+
+                VStack(spacing: 16) {
+                    errorLabel
+                    submitButton("Create group") { await createGroup() }
+                    backButton
+                }
+            }
+
+        case .join:
+            VStack(spacing: 32) {
+                ApprchUnderlineField(placeholder: "Join Code", text: $inviteCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.join)
+                    .onSubmit { Task { await joinGroup() } }
+
+                VStack(spacing: 16) {
+                    errorLabel
+                    submitButton("Join group") { await joinGroup() }
+                    backButton
                 }
             }
         }
     }
 
+    private var animation: some View {
+        LottieView(animation: LottieAnimation.named(mode.animationName))
+            .resizable()
+            .playbackMode(reduceMotion
+                ? .paused(at: .progress(0))
+                : .playing(.fromProgress(0, toProgress: 1, loopMode: .loop)))
+            .frame(width: mode.animationSide, height: mode.animationSide)
+            .id(mode)
+            .transition(.opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var title: String {
         switch mode {
-        case .choose: return "Start with Solo, or add a group"
+        case .choose: return "Let’s set you up!"
         case .create: return "Create a group"
         case .join: return "Join a group"
         }
@@ -115,31 +184,44 @@ struct GroupSetupView: View {
 
     @ViewBuilder private var errorLabel: some View {
         if let msg = errorMessage {
-            Text(msg).foregroundStyle(.red).font(.caption)
+            Text(msg)
+                .font(ApprchFont.caption())
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
         }
     }
 
     private var backButton: some View {
-        Button("Back") { withAnimation { mode = .choose } }
-            .font(.footnote)
-            .disabled(isLoading)
+        Button("Back") {
+            errorMessage = nil
+            withAnimation { mode = .choose }
+        }
+        .buttonStyle(.apprchLink)
+        .disabled(isLoading)
+    }
+
+    private func loadingLabel(_ label: String) -> some View {
+        ZStack {
+            Text(label).opacity(isLoading ? 0 : 1)
+            if isLoading {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func submitButton(_ label: String, action: @escaping () async -> Void) -> some View {
         Button {
             Task { await action() }
         } label: {
-            if isLoading {
-                ProgressView().frame(maxWidth: .infinity)
-            } else {
-                Text(label).frame(maxWidth: .infinity)
-            }
+            loadingLabel(label)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.apprchPrimary)
         .disabled(isLoading)
     }
 
     private func startSolo() async {
+        guard !reviewMode else { return }
         isLoading = true
         errorMessage = nil
         do {
@@ -152,6 +234,7 @@ struct GroupSetupView: View {
 
     private func createGroup() async {
         guard !groupName.isEmpty else { return }
+        guard !reviewMode else { return }
         isLoading = true
         errorMessage = nil
         do {
@@ -164,6 +247,7 @@ struct GroupSetupView: View {
 
     private func joinGroup() async {
         guard !inviteCode.isEmpty else { return }
+        guard !reviewMode else { return }
         isLoading = true
         errorMessage = nil
         do {
@@ -172,5 +256,28 @@ struct GroupSetupView: View {
             errorMessage = GroupStore.userFacingMessage(for: error)
         }
         isLoading = false
+    }
+}
+
+private extension GroupSetupView.Mode {
+    var animationName: String {
+        switch self {
+        case .choose: return "apprch-setup-solo"
+        case .create: return "apprch-setup-group"
+        case .join: return "apprch-setup-join"
+        }
+    }
+
+    var animationSide: CGFloat {
+        self == .create ? 320 : 260
+    }
+
+    /// The Lottie canvases have transparent margins, so Create and Join tuck up under the buttons.
+    var animationSpacing: CGFloat {
+        switch self {
+        case .choose: return 12
+        case .create: return -46
+        case .join: return -26
+        }
     }
 }

@@ -36,6 +36,17 @@ struct Trigger: Identifiable, Codable {
     var lastLoggedByUid: String?
     var eventCount: Int?
     var accentColorHex: String?
+    /// Stickers carrying this task, keyed by the sticker's hardware ID.
+    var tags: [String: LinkedTag]?
+
+    /// Stickers in the order they were linked.
+    var linkedTags: [(id: String, tag: LinkedTag)] {
+        (tags ?? [:])
+            .map { (id: $0.key, tag: $0.value) }
+            .sorted {
+                ($0.tag.linkedAt?.dateValue() ?? .distantPast) < ($1.tag.linkedAt?.dateValue() ?? .distantPast)
+            }
+    }
 
     var visualization: VisualizationType {
         VisualizationType(rawValue: visualizationType) ?? .log
@@ -53,4 +64,10 @@ struct Trigger: Identifiable, Codable {
     var accent: Color {
         Color(hex: accentColorHex ?? TriggerAccent.fallbackHex)
     }
+}
+
+/// One physical sticker linked to a task. `name` starts as “Tag 1”, “Tag 2”… and can be renamed.
+struct LinkedTag: Codable, Equatable {
+    var name: String
+    var linkedAt: Timestamp?
 }

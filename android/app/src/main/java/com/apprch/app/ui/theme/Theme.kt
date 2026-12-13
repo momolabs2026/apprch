@@ -4,35 +4,52 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import com.apprch.app.data.rememberDarkTheme
 
 private val ApprchLight = lightColorScheme(
-    primary = Color(0xFF2F6F62),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD8EBE6),
-    onPrimaryContainer = Color(0xFF0E2F29),
-    secondary = Color(0xFF8A6A4F),
-    background = Color(0xFFFAF7F2),
-    surface = Color(0xFFFAF7F2),
-    onBackground = Color(0xFF1C1B19),
-    onSurface = Color(0xFF1C1B19),
-    surfaceVariant = Color(0xFFF0EBE3),
-    onSurfaceVariant = Color(0xFF5C574F)
+    primary = ApprchColors.Primary500,
+    onPrimary = ApprchColors.White,
+    primaryContainer = ApprchColors.Primary100,
+    onPrimaryContainer = ApprchColors.Primary900,
+    secondary = ApprchColors.Secondary500,
+    onSecondary = ApprchColors.White,
+    secondaryContainer = ApprchColors.Secondary100,
+    onSecondaryContainer = ApprchColors.Secondary900,
+    tertiary = ApprchColors.Tertiary500,
+    onTertiary = ApprchColors.Neutral900,
+    tertiaryContainer = ApprchColors.Tertiary100,
+    onTertiaryContainer = ApprchColors.Tertiary900,
+    background = ApprchColors.Neutral100,
+    onBackground = ApprchColors.Neutral900,
+    surface = ApprchColors.Neutral100,
+    onSurface = ApprchColors.Neutral900,
+    surfaceVariant = ApprchColors.Neutral200,
+    onSurfaceVariant = ApprchColors.Neutral600,
+    outline = ApprchColors.Neutral400,
+    outlineVariant = ApprchColors.Neutral300
 )
 
 private val ApprchDark = darkColorScheme(
-    primary = Color(0xFF8FCBBE),
-    onPrimary = Color(0xFF0E2F29),
-    primaryContainer = Color(0xFF1E4A41),
-    onPrimaryContainer = Color(0xFFD8EBE6),
-    secondary = Color(0xFFD2B48C),
-    background = Color(0xFF141311),
-    surface = Color(0xFF141311),
-    onBackground = Color(0xFFF3EFE8),
-    onSurface = Color(0xFFF3EFE8),
-    surfaceVariant = Color(0xFF2A2824),
-    onSurfaceVariant = Color(0xFFC8C2B8)
+    primary = ApprchColors.Primary300,
+    onPrimary = ApprchColors.Primary900,
+    primaryContainer = ApprchColors.Primary800,
+    onPrimaryContainer = ApprchColors.Primary100,
+    secondary = ApprchColors.Secondary300,
+    onSecondary = ApprchColors.Secondary900,
+    secondaryContainer = ApprchColors.Secondary800,
+    onSecondaryContainer = ApprchColors.Secondary100,
+    tertiary = ApprchColors.Tertiary300,
+    onTertiary = ApprchColors.Tertiary900,
+    tertiaryContainer = ApprchColors.Tertiary800,
+    onTertiaryContainer = ApprchColors.Tertiary100,
+    background = ApprchColors.Neutral900,
+    onBackground = ApprchColors.Neutral100,
+    surface = ApprchColors.Neutral900,
+    onSurface = ApprchColors.Neutral100,
+    surfaceVariant = ApprchColors.Neutral800,
+    onSurfaceVariant = ApprchColors.Neutral400,
+    outline = ApprchColors.Neutral600,
+    outlineVariant = ApprchColors.Neutral700
 )
 
 @Composable

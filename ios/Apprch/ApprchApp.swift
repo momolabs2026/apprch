@@ -15,6 +15,12 @@ struct ApprchApp: App {
                 .onOpenURL { url in
                     authVM.handleIncomingURL(url)
                 }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    // Background NFC delivers the tag link here, not through onOpenURL.
+                    if let url = activity.webpageURL {
+                        authVM.handleIncomingURL(url)
+                    }
+                }
         }
         .defaultSize(width: 1100, height: 760)
     }

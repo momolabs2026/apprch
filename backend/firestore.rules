@@ -19,6 +19,18 @@ service cloud.firestore {
       allow write: if signedIn() && request.auth.uid == uid;
     }
 
+    // Optional signup questions. Write-only so answers stay private to Apprch.
+    match /surveys/{uid} {
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+          ['useCases', 'usingWith', 'nfcTags', 'heardFrom', 'skipped', 'platform', 'answeredAt'])
+        && request.resource.data.useCases is list
+        && request.resource.data.useCases.size() <= 10
+        && request.resource.data.usingWith is list
+        && request.resource.data.usingWith.size() <= 10;
+    }
+
     match /groups/{groupId} {
       allow read: if signedIn()
         && request.auth.uid in resource.data.memberUids;

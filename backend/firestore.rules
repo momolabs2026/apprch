@@ -16,7 +16,18 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if signedIn();
       allow list: if signedIn() && request.query.limit <= 20;
-      allow write: if signedIn() && request.auth.uid == uid;
+      // Plus fields are written only by the RevenueCat webhook.
+      allow create: if signedIn() && request.auth.uid == uid
+        && !request.resource.data.keys().hasAny(['plus', 'plusExpiresAt', 'plusUpdatedAt']);
+      allow update: if signedIn() && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['plus', 'plusExpiresAt', 'plusUpdatedAt']);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // RevenueCat events already handled (webhook only).
+    match /revenuecatEvents/{eventId} {
+      allow read, write: if false;
     }
 
     // Optional signup questions. Write-only so answers stay private to Apprch.

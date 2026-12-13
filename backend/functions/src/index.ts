@@ -3,6 +3,8 @@ import * as functions from "firebase-functions/v1";
 
 admin.initializeApp();
 
+import { isAuthorized, mergedExpiry, planFor, shouldRevoke } from "./plusWebhook";
+
 const db = admin.firestore();
 const messaging = admin.messaging();
 
@@ -281,3 +283,79 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
   }
   return chunks;
 }
+
+/**
+ * RevenueCat → Apprch Plus. Set this URL as the webhook in RevenueCat, with the Authorization
+ * header equal to the REVENUECAT_WEBHOOK_SECRET secret:
+ *   firebase functions:secrets:set REVENUECAT_WEBHOOK_SECRET
+ * Keeps users/{uid}.plus, the `plus` custom claim and `plus` on the groups they own in sync.
+ * Safe to receive the same event twice (handled ids are kept in revenuecatEvents).
+ */
+export const revenuecatWebhook = functions
+  .runWith({ secrets: ["REVENUECAT_WEBHOOK_SECRET"] })
+  .https.onRequest(async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).send("POST only");
+      return;
+    }
+    if (!isAuthorized(req.get("Authorization"), process.env.REVENUECAT_WEBHOOK_SECRET)) {
+      res.status(401).send("Unauthorized");
+      return;
+    }
+
+    const plan = planFor(req.body);
+    if (plan.action === "ignore") {
+      res.status(200).json({ ok: true, ignored: plan.reason });
+      return;
+    }
+
+    const userRef = db.collection("users").doc(plan.uid);
+    const eventRef = db.collection("revenuecatEvents").doc(plan.eventId);
+    const plusNow = await db.runTransaction(async (tx) => {
+      const [seen, user] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
+      const data = user.data() ?? {};
+      const stored = data.plusExpiresAt as admin.firestore.Timestamp | null | undefined;
+      const storedMs = stored === undefined ? undefined : stored === null ? null : stored.toMillis();
+      if (seen.exists) return data.plus === true;
+
+      let plus: boolean;
+      let expiresMs: number | null | undefined;
+      if (plan.action === "grant") {
+        plus = true;
+        expiresMs = mergedExpiry(data.plus === true ? storedMs : undefined, plan.expiresAtMs);
+      } else {
+        plus = !shouldRevoke(data.plus === true ? storedMs : undefined, plan.expiresAtMs, Date.now());
+        expiresMs = storedMs;
+      }
+      tx.set(
+        userRef,
+        {
+          plus,
+          plusExpiresAt:
+            expiresMs === undefined || expiresMs === null
+              ? null
+              : admin.firestore.Timestamp.fromMillis(expiresMs),
+          plusUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      tx.set(eventRef, {
+        uid: plan.uid,
+        action: plan.action,
+        handledAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return plus;
+    });
+
+    // Same end state every time, so these are safe to repeat.
+    const owned = await db.collection("groups").where("ownerUid", "==", plan.uid).get();
+    await Promise.all(owned.docs.map((doc) => doc.ref.update({ plus: plusNow })));
+    try {
+      const user = await admin.auth().getUser(plan.uid);
+      await admin.auth().setCustomUserClaims(plan.uid, { ...(user.customClaims ?? {}), plus: plusNow });
+    } catch (error) {
+      functions.logger.warn("Couldn't set the plus claim", { uid: plan.uid, error: String(error) });
+    }
+
+    res.status(200).json({ ok: true, uid: plan.uid, plus: plusNow, groups: owned.size });
+  });

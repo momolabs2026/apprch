@@ -7,6 +7,7 @@
 
 # Firebase build output
 backend/functions/lib/
+backend/functions/lib-test/
 backend/functions/node_modules/
 backend/.firebase/
 

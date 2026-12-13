@@ -144,4 +144,7 @@ Logging stays free. Plus (entitlement `plus`) unlocks 3+ people per group, 2+ gr
 - **Products:** `apprch_plus_monthly` ($3.99), `apprch_plus_yearly` ($29.99), optional `apprch_plus_lifetime`, with a 14-day free trial set up as an intro offer in App Store Connect / Play Console. Put them in RevenueCat's current offering, attached to the `plus` entitlement.
 - The Firebase uid is the RevenueCat app user id.
 - **Paywall copy:** `ios/Apprch/Plus/PlusCopy.strings` and `android/app/src/main/res/values/plus_strings.xml`.
-- **Server side (TODO):** a RevenueCat webhook should set the `plus` custom claim on the user and `plus: true` on groups they own. The rules and `joinGroup` already read both.
+- **Server side:** the `revenuecatWebhook` function keeps `users/{uid}.plus` / `plusExpiresAt`, the `plus` custom claim and `plus` on the groups the user owns in sync. Set it up once:
+  1. `cd backend && firebase functions:secrets:set REVENUECAT_WEBHOOK_SECRET` (paste a long random string; it's stored in Secret Manager, never in the repo).
+  2. Deploy functions, then in RevenueCat → Integrations → Webhooks set the URL to `https://us-central1-<project-id>.cloudfunctions.net/revenuecatWebhook` and the Authorization header to the same string.
+  3. Tests: `cd backend/functions && npm test`.

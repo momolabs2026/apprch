@@ -82,7 +82,10 @@ class NfcTagWriter(private val activity: Activity) {
 
     private fun write(url: String, tag: Tag): String? {
         val record = NdefRecord.createUri(url)
-        val message = NdefMessage(arrayOf(record))
+        // The URL stays first, so iPhones read the tag exactly as before. The Android Application
+        // Record after it makes Android open Apprch directly, with no app chooser or browser.
+        val appRecord = NdefRecord.createApplicationRecord(activity.packageName)
+        val message = NdefMessage(arrayOf(record, appRecord))
         val bytes = message.toByteArray()
         Ndef.get(tag)?.use { ndef ->
             try {

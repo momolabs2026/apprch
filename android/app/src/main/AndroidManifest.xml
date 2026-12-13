@@ -49,6 +49,20 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="apprch" />
             </intent-filter>
+
+            <!-- Tapping a tag opens Apprch straight away (no chooser), then logs the task. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="https"
+                    android:host="apprch.web.app"
+                    android:pathPrefix="/t/" />
+                <data
+                    android:scheme="https"
+                    android:host="apprch.app"
+                    android:pathPrefix="/t/" />
+            </intent-filter>
         </activity>
 
         <activity

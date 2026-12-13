@@ -19,19 +19,12 @@ struct TaskDays {
         eventsByTask = grouped
     }
 
-    /// Days in a row ending today, or ending yesterday if today isn't done yet.
+    /// Days in a row ending today (or yesterday if today isn't done yet), forgiving one missed day a week.
+    /// 0 when streaks are switched off in Profile.
     func streak(for taskId: String? = nil, calendar: Calendar = .current) -> Int {
+        guard Streaks.isShown else { return 0 }
         let days = taskId.map { daysByTask[$0] ?? [] } ?? allDays
-        var day = calendar.startOfDay(for: Date())
-        if !days.contains(day) {
-            day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
-        }
-        var count = 0
-        while days.contains(day) {
-            count += 1
-            day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
-        }
-        return count
+        return Streaks.count(doneDays: days, calendar: calendar)
     }
 
     /// The last seven days, oldest first, and whether the task was done on each.
@@ -134,6 +127,7 @@ struct TodayCard: View {
     @EnvironmentObject private var authVM: AuthViewModel
 
     private var progress: Double { total == 0 ? 0 : Double(done) / Double(total) }
+    @AppStorage(Streaks.showKey) private var showStreaks = true
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 16) {
@@ -162,15 +156,17 @@ struct TodayCard: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                HStack(spacing: 4) {
-                    if streak > 0 {
-                        StreakFlame(size: 14, outer: ApprchColor.Tertiary.c300)
+                if showStreaks {
+                    HStack(spacing: 4) {
+                        if streak > 0 {
+                            StreakFlame(size: 14, outer: ApprchColor.Tertiary.c300)
+                        }
+                        Text(streakText)
+                            .font(ApprchFont.footnote(.semibold))
+                            .foregroundStyle(.white.opacity(streak > 0 ? 1 : 0.8))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    Text(streakText)
-                        .font(ApprchFont.footnote(.semibold))
-                        .foregroundStyle(.white.opacity(streak > 0 ? 1 : 0.8))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
             }
             .padding(.bottom, 16)
@@ -401,6 +397,8 @@ struct TaskRow: View {
     let isToggling: Bool
     let onToggle: () -> Void
 
+    @AppStorage(Streaks.showKey) private var showStreaks = true
+
     var body: some View {
         HStack(spacing: 12) {
             NavigationLink {
@@ -427,7 +425,7 @@ struct TaskRow: View {
                             if !week.isEmpty {
                                 WeekDots(days: week, accent: trigger.accent)
                             }
-                            if streak >= 2 {
+                            if showStreaks && streak >= 2 {
                                 HStack(spacing: 2) {
                                     StreakFlame(size: 12)
                                     Text("\(streak)")
@@ -443,7 +441,7 @@ struct TaskRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint(streak >= 2 ? "\(streak)-day streak" : "")
+            .accessibilityHint(showStreaks && streak >= 2 ? "\(streak)-day streak" : "")
 
             Button(action: onToggle) {
                 ZStack {

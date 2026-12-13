@@ -90,6 +90,7 @@ struct HomeDashboardView: View {
     @State private var members: [String: [SpaceMember]] = [:]
     @State private var hasLoaded = false
     @State private var showingAdd = false
+    @AppStorage(Streaks.showKey) private var showStreaks = true
     /// True until the first load decides whether to add the starter widgets.
     @State private var needsSeed = false
 
@@ -303,9 +304,11 @@ struct HomeDashboardView: View {
                 Text(done ? "Done today" : "Not yet today")
                     .font(ApprchFont.headline())
                     .foregroundStyle(ApprchTheme.ink)
-                Text(streak == 1 ? "1 day streak" : "\(streak) day streak")
-                    .font(ApprchFont.footnote())
-                    .foregroundStyle(ApprchTheme.inkSecondary)
+                if showStreaks {
+                    Text(streak == 1 ? "1 day streak" : "\(streak) day streak")
+                        .font(ApprchFont.footnote())
+                        .foregroundStyle(ApprchTheme.inkSecondary)
+                }
             }
         }
     }

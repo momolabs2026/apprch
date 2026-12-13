@@ -15,6 +15,7 @@ struct ProfileView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @AppStorage("apprch.appearance") private var appearanceRaw = AppAppearance.system.rawValue
+    @AppStorage(Streaks.showKey) private var showStreaks = true
 
     var body: some View {
         let hasPhoto = authVM.profilePhotoBase64 != nil
@@ -94,6 +95,12 @@ struct ProfileView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Toggle("Show streaks", isOn: $showStreaks)
+                } footer: {
+                    Text("Streaks forgive one missed day a week, so an off day won’t reset them.")
                 }
 
                 if let errorMessage {

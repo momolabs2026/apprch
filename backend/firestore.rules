@@ -31,6 +31,14 @@ service cloud.firestore {
         && request.resource.data.usingWith.size() <= 10;
     }
 
+    // Free plan: a group holds 2 people; Apprch Plus groups (plus == true) have no cap.
+    // Groups already over the cap keep their members but can't grow.
+    function memberCountAllowed() {
+      return resource.data.get('plus', false) == true
+        || request.resource.data.memberUids.size() <= 2
+        || request.resource.data.memberUids.size() <= resource.data.memberUids.size();
+    }
+
     match /groups/{groupId} {
       allow read: if signedIn()
         && request.auth.uid in resource.data.memberUids;
@@ -50,6 +58,7 @@ service cloud.firestore {
             && request.resource.data.solo != true
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['memberUids'])
+            && memberCountAllowed()
           )
           || (
             resource.data.solo != true

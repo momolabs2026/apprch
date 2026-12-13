@@ -46,6 +46,9 @@ export const createGroup = functions.https.onCall(async (data, context) => {
   return { groupId: groupRef.id, inviteCode, solo };
 });
 
+/** Free groups hold this many members. Keep in sync with firestore.rules and GroupStore.swift. */
+const FREE_GROUP_MEMBER_LIMIT = 2;
+
 export const joinGroup = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
@@ -78,6 +81,19 @@ export const joinGroup = functions.https.onCall(async (data, context) => {
   }
 
   await db.runTransaction(async (tx) => {
+    // Free plan: a group holds 2 people. Apprch Plus groups (plus: true) have no cap.
+    const fresh = await tx.get(groupDoc.ref);
+    const members: string[] = fresh.data()?.memberUids ?? [];
+    if (
+      !members.includes(uid) &&
+      members.length >= FREE_GROUP_MEMBER_LIMIT &&
+      fresh.data()?.plus !== true
+    ) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "This group is full on the free plan."
+      );
+    }
     tx.update(groupDoc.ref, {
       memberUids: admin.firestore.FieldValue.arrayUnion(uid),
     });

@@ -36,6 +36,7 @@ struct HomeView: View {
     /// + on Activity makes a Solo task, since there's no list on screen to add it to.
     @State private var showingCreateSolo = false
     @State private var editingHome = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var homeHasWidgets = false
     init(active: Space, spaces: [Space]) {
         self.active = active
@@ -209,6 +210,9 @@ struct HomeView: View {
             .onChange(of: section) { _, new in
                 if new != .home { editingHome = false }
             }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { celebrateLogsMadeOutside() }
+            }
         }
         .tint(ApprchTheme.accent)
         .environment(\.celebrateNFC, celebrate)
@@ -238,6 +242,18 @@ struct HomeView: View {
                 .id(nfcSuccess.id)
             }
         }
+    }
+
+    /// Instant mode, widget and Siri logs only got a quiet banner; celebrate them properly now.
+    private func celebrateLogsMadeOutside() {
+        Task { await WidgetLogQueue.flush() }
+        let pending = PendingCelebration.takeAll()
+        guard let latest = pending.last else { return }
+        let message = pending.count == 1
+            ? "\(latest.title) logged"
+            : "\(pending.count) tasks logged while you were away"
+        celebrate(NFCSuccess(title: "Nice!", message: message) {})
+        authVM.celebrateLog(groupId: latest.groupId)
     }
 
     private func celebrate(_ success: NFCSuccess) {

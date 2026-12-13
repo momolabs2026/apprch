@@ -135,27 +135,37 @@ struct LogTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         try await TaskIntentSupport.ready()
         let resolved = try await TaskIntentSupport.details(for: task)
+        // Same path as a tap in the app: duplicate protection, counted goals, widgets.
+        let result: LogResult
         do {
-            try await EventStore.log(triggerId: task.id, groupId: resolved.groupId)
+            result = try await EventStore.log(triggerId: task.id, groupId: resolved.groupId)
         } catch {
             await LogBanner.show(title: "Couldn’t log \(resolved.title)", body: EventStore.userFacingMessage(for: error))
             throw TaskIntentError.message(EventStore.userFacingMessage(for: error))
         }
-        // No dialog to dismiss: a banner slides in, goes away by itself, and stays in
-        // Notification Center so you can check it worked.
-        await LogBanner.show(title: resolved.title, body: "Logged")
-        await InstantLogStore.recordRun(taskId: task.id)
+        // A light confirmation now (a quiet banner that clears itself, plus a tap from the
+        // shortcut's own haptic); the full celebration waits for the next time Apprch opens.
+        await LogBanner.show(
+            title: resolved.title,
+            body: result == .alreadyLogged ? "Already logged just now" : "Logged",
+            quiet: true
+        )
+        if result == .logged {
+            await InstantLogStore.recordRun(taskId: task.id)
+            PendingCelebration.add(taskId: task.id, groupId: resolved.groupId, title: resolved.title)
+        }
         return .result()
     }
 }
 
 enum LogBanner {
-    static func show(title: String, body: String) async {
+    /// `quiet`: no sound, and it doesn't light up the screen. Used for Instant mode logs.
+    static func show(title: String, body: String, quiet: Bool = false) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.threadIdentifier = "apprch.instantLog"
-        content.interruptionLevel = .active
+        content.interruptionLevel = quiet ? .passive : .active
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
@@ -168,6 +178,10 @@ struct ApprchShortcuts: AppShortcutsProvider {
             intent: LogTaskIntent(),
             phrases: [
                 "Log \(\.$task) in \(.applicationName)",
+                "Log \(\.$task) with \(.applicationName)",
+                "Mark \(\.$task) done in \(.applicationName)",
+                "I did \(\.$task) in \(.applicationName)",
+                "Log a task in \(.applicationName)",
             ],
             shortTitle: "Log a task",
             systemImageName: "checkmark.circle"
@@ -239,5 +253,42 @@ private final class AuthWait: @unchecked Sendable {
             Auth.auth().removeStateDidChangeListener(handle)
         }
         cont.resume(returning: value)
+    }
+}
+
+/// Logs made without opening the app (Instant mode, widgets, Siri). They get a quiet banner at the
+/// time, then the full celebration the next time Apprch opens.
+enum PendingCelebration {
+    private static let key = "apprch.pendingCelebrations"
+
+    struct Item: Codable, Equatable {
+        var taskId: String
+        var groupId: String
+        var title: String
+        var at: Date
+    }
+
+    static func add(taskId: String, groupId: String, title: String) {
+        var items = load()
+        items.removeAll { $0.taskId == taskId }
+        items.append(Item(taskId: taskId, groupId: groupId, title: title, at: Date()))
+        save(items)
+    }
+
+    /// Today's pending celebrations, newest last. Clears the list.
+    static func takeAll() -> [Item] {
+        let items = load().filter { Calendar.current.isDateInToday($0.at) }
+        save([])
+        return items
+    }
+
+    private static func load() -> [Item] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([Item].self, from: data) else { return [] }
+        return items
+    }
+
+    private static func save(_ items: [Item]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key)
     }
 }

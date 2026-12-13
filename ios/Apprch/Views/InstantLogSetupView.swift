@@ -1,4 +1,5 @@
 import SwiftUI
+import FirebaseFirestore
 
 extension Notification.Name {
     /// The Shortcuts “Log task” action just ran. `object` is the task ID.
@@ -122,6 +123,8 @@ struct InstantLogSetupView: View {
             if phase == .active, sticker != nil,
                let last = InstantLogStore.lastRun(taskId: taskId), last > openedAt {
                 finish()
+            } else if phase == .active, sticker != nil {
+                Task { await checkServerForTestLog() }
             }
         }
     }
@@ -251,6 +254,14 @@ struct InstantLogSetupView: View {
                 .foregroundStyle(ApprchTheme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The automation may run in another process. Ask Firestore whether a log came in since this opened.
+    private func checkServerForTestLog() async {
+        guard let snapshot = try? await Firestore.firestore().collection("tasks").document(taskId).getDocument(source: .server),
+              let last = (snapshot.data()?["lastLoggedAt"] as? Timestamp)?.dateValue(),
+              last > openedAt else { return }
+        finish()
     }
 
     private func finish() {

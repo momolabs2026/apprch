@@ -160,11 +160,6 @@ export const logEvent = functions.https.onCall(async (data, context) => {
     );
   }
 
-  const notificationTitle = task.name ? `Apprch · ${task.name}` : "Apprch";
-  const notificationBody =
-    (task.notificationMessage as string | undefined)?.trim() ||
-    `${task.icon ?? ""} ${task.name ?? "Update"}`.trim();
-
   await Promise.all([
     db.collection("events").add({
       groupId,
@@ -179,37 +174,73 @@ export const logEvent = functions.https.onCall(async (data, context) => {
     }),
   ]);
 
+  // The group is notified by onEventCreated, the same as for logs the apps write directly.
+  return { logged: true };
+});
+
+/**
+ * Every new log tells the rest of the group who did it: "Thomas logged 🗑️ Momo Litter".
+ * The apps write logs straight to Firestore, so this trigger is what sends the push.
+ */
+export const onEventCreated = functions.firestore
+  .document("events/{eventId}")
+  .onCreate(async (snap) => {
+    const event = snap.data();
+    const groupId = event.groupId as string | undefined;
+    const taskId = event.taskId as string | undefined;
+    const uid = event.loggedByUid as string | undefined;
+    if (!groupId || !taskId || !uid) return;
+    await notifyGroupOfLog(groupId, taskId, uid);
+  });
+
+/** First name, or "Someone" when the profile has none. */
+function firstName(displayName: unknown): string {
+  const name = typeof displayName === "string" ? displayName.trim() : "";
+  return name.split(/\s+/)[0] || "Someone";
+}
+
+async function notifyGroupOfLog(groupId: string, taskId: string, uid: string) {
+  const [groupDoc, taskDoc, loggerDoc] = await Promise.all([
+    db.collection("groups").doc(groupId).get(),
+    db.collection("tasks").doc(taskId).get(),
+    db.collection("users").doc(uid).get(),
+  ]);
+  if (!groupDoc.exists || !taskDoc.exists) return;
+  if (groupDoc.data()?.solo === true) return;
+
+  const task = taskDoc.data() ?? {};
+  const memberUids: string[] = groupDoc.data()?.memberUids ?? [];
   const recipients = memberUids.filter((id) => id !== uid);
-  if (recipients.length === 0) return { sent: 0 };
+  if (recipients.length === 0) return;
+
+  const who = firstName(loggerDoc.data()?.displayName);
+  const taskLabel = `${task.icon ?? ""} ${task.name ?? "a task"}`.trim();
+  const notificationTitle = `${who} logged ${taskLabel}`;
+  const notificationBody =
+    (task.notificationMessage as string | undefined)?.trim() ||
+    (groupDoc.data()?.name as string | undefined) ||
+    "Apprch";
 
   const userDocs = await Promise.all(
     recipients.map((id) => db.collection("users").doc(id).get())
   );
-
   const tokens: string[] = userDocs.flatMap(
     (doc) => (doc.data()?.fcmTokens ?? []) as string[]
   );
-  if (tokens.length === 0) return { sent: 0 };
+  if (tokens.length === 0) return;
 
   const staleTokens: string[] = [];
-  const chunks = chunkArray(tokens, 500);
-
-  for (const chunk of chunks) {
+  for (const chunk of chunkArray(tokens, 500)) {
     const response = await messaging.sendEachForMulticast({
       tokens: chunk,
-      notification: {
-        title: notificationTitle,
-        body: notificationBody,
-      },
-      apns: { payload: { aps: { sound: "default" } } },
-      android: { notification: { sound: "default" } },
+      notification: { title: notificationTitle, body: notificationBody },
+      // Lets the apps show who did it and open the right task.
+      data: { taskId, groupId, loggedByUid: uid, loggedByName: who },
+      apns: { payload: { aps: { sound: "default", "thread-id": `task-${taskId}` } } },
+      android: { notification: { sound: "default", tag: `task-${taskId}` } },
     });
-
     response.responses.forEach((res, i) => {
-      if (
-        !res.success &&
-        res.error?.code === "messaging/registration-token-not-registered"
-      ) {
+      if (!res.success && res.error?.code === "messaging/registration-token-not-registered") {
         staleTokens.push(chunk[i]);
       }
     });
@@ -218,19 +249,13 @@ export const logEvent = functions.https.onCall(async (data, context) => {
   if (staleTokens.length > 0) {
     await Promise.all(
       userDocs.map((doc) => {
-        const stale = staleTokens.filter((t) =>
-          (doc.data()?.fcmTokens ?? []).includes(t)
-        );
+        const stale = staleTokens.filter((t) => (doc.data()?.fcmTokens ?? []).includes(t));
         if (stale.length === 0) return Promise.resolve();
-        return doc.ref.update({
-          fcmTokens: admin.firestore.FieldValue.arrayRemove(...stale),
-        });
+        return doc.ref.update({ fcmTokens: admin.firestore.FieldValue.arrayRemove(...stale) });
       })
     );
   }
-
-  return { sent: tokens.length - staleTokens.length };
-});
+}
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
   const chunks: T[][] = [];

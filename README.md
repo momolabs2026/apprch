@@ -104,12 +104,17 @@ Then deploy rules and indexes (`firebase deploy --only firestore`) so the apps c
 
 ## Roadmap
 
-- [x] Phase 1 — Firebase backend
-- [x] Phase 2 — iOS Tasks, spaces, heatmap, profile
-- [x] Phase 3 — Android task / space redesign
-- [x] Phase 4 — NFC write / read in the iOS app
-- [x] Phase 5 — Heatmap Home Screen widgets
-- [ ] Phase 6 — Calendar / streak / checklist visualizations
+Already built: Firebase backend, iOS tasks/spaces/heatmap/profile, Android redesign, NFC read/write on iOS, heatmap Home Screen widgets.
+
+- [ ] Phase 0: Tidy up (push local work, 2-member free limit in joinGroup, Firebase budget alert, optional forgiving streak)
+- [ ] Phase 1: Task templates and intervals (six templates, interval + tolerance with neutral due states, undo toast, duplicate protection)
+- [ ] Phase 2: Visualization library (freshness meter, calendar heatmap, week strip, fill goal, who did it, status card; VoiceOver + Reduce Motion; default view per template; home cards)
+- [ ] Phase 3: One-tap logging and widgets (iOS Log Task App Intent + App Shortcut, guided Instant mode setup per tag, Home/Lock Screen widgets with Done, Control Center control, Siri; Android direct tag open)
+- [ ] Phase 4: Household and celebrations (who did it on cards and notifications, celebration chime synced to haptic with on/off, lighter Instant-mode confirmation)
+- [ ] Phase 5: Apprch Plus (RevenueCat, $3.99/mo, $29.99/yr, paywall on 3rd member or 2nd household, 14-30 day trial)
+- [ ] Phase 6: Beta (TestFlight, Google Play internal testing, onboarding, privacy label, screenshots, 5-person usability test)
+- [ ] Phase 7: Launch (both stores, in-app feedback link, usage tracking)
+- [ ] Phase 8: Figurines, only with traction (go signal, 5-10 clay prototypes, trademark/patent/labeling checks)
 
 ---
 

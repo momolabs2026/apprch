@@ -5,5 +5,7 @@ import WidgetKit
 struct ApprchWidgetBundle: WidgetBundle {
     var body: some Widget {
         HeatmapWidget()
+        TaskDoneWidget()
+        TaskDoneControl()
     }
 }

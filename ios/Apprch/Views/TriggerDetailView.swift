@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import FirebaseFirestore
+import FirebaseAuth
 
 struct TriggerDetailView: View {
     let spaces: [Space]
@@ -22,6 +23,8 @@ struct TriggerDetailView: View {
     @State private var deleting = false
     @State private var instantTarget: InstantLogTarget?
     @State private var instantTags: Set<String> = []
+    @State private var viewError: String?
+    @State private var counting = false
     @StateObject private var nfc = NFCTagController()
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var authVM: AuthViewModel
@@ -38,6 +41,51 @@ struct TriggerDetailView: View {
 
     var body: some View {
         List {
+            Section {
+                TaskVisualView(
+                    kind: trigger.viewKind,
+                    trigger: trigger,
+                    events: events,
+                    names: userNames,
+                    myUid: Auth.auth().currentUser?.uid
+                )
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+
+                if trigger.isCounted {
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await count(up: false) }
+                        } label: {
+                            Label("Remove one", systemImage: "minus")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(counting || trigger.todayCount == 0)
+                        Button {
+                            Task { await count(up: true) }
+                        } label: {
+                            Label("Add one", systemImage: "plus")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(counting)
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                }
+
+                Picker(selection: viewBinding) {
+                    ForEach(TaskViewKind.allCases) { kind in
+                        Label(kind.title, systemImage: kind.systemImage).tag(kind)
+                    }
+                } label: {
+                    Text("Show as")
+                }
+                .pickerStyle(.menu)
+                if let viewError {
+                    Text(viewError).font(.caption).foregroundStyle(.red)
+                }
+            }
+
             Section {
                 if let historyError {
                     Text(historyError)
@@ -313,6 +361,42 @@ struct TriggerDetailView: View {
             clearedTag = nil
             clearError = EventStore.userFacingMessage(for: error)
         }
+    }
+
+    /// Saves which view this task shows, for everyone in the space.
+    private var viewBinding: Binding<TaskViewKind> {
+        Binding(
+            get: { trigger.viewKind },
+            set: { kind in
+                guard let id = trigger.id else { return }
+                trigger.defaultView = kind.rawValue
+                Task {
+                    do {
+                        try await Firestore.firestore().collection("tasks").document(id)
+                            .updateData(["defaultView": kind.rawValue])
+                        viewError = nil
+                    } catch {
+                        viewError = "Couldn’t save the view. Try again."
+                    }
+                }
+            }
+        )
+    }
+
+    private func count(up: Bool) async {
+        guard let id = trigger.id else { return }
+        counting = true
+        do {
+            if up {
+                let result = try await EventStore.log(triggerId: id, groupId: trigger.groupId, countUp: true)
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: true)
+            } else {
+                try await EventStore.undoOne(triggerId: id, groupId: trigger.groupId)
+            }
+        } catch {
+            viewError = EventStore.userFacingMessage(for: error)
+        }
+        counting = false
     }
 
     private func startListening() {

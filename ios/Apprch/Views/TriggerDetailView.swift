@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import FirebaseFirestore
+import FirebaseAuth
 
 struct TriggerDetailView: View {
     let spaces: [Space]
@@ -13,6 +14,19 @@ struct TriggerDetailView: View {
     @State private var showingEdit = false
     @State private var showingAddWidget = false
     @State private var historyError: String?
+    @State private var clearedTag: ClearedTagPrompt?
+    @State private var clearError: String?
+    @State private var confirmingDelete = false
+    @State private var renamingTag: String?
+    @State private var renameText = ""
+    @State private var renameError: String?
+    @State private var deleting = false
+    @State private var instantTarget: InstantLogTarget?
+    @State private var instantTags: Set<String> = []
+    @State private var viewError: String?
+    @State private var counting = false
+    @StateObject private var nfc = NFCTagController()
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var authVM: AuthViewModel
 
     init(trigger: Trigger, spaces: [Space]) {
@@ -20,40 +34,99 @@ struct TriggerDetailView: View {
         _trigger = State(initialValue: trigger)
     }
 
-    private var todayCount: Int {
-        events.filter { Calendar.current.isDateInToday($0.date) }.count
-    }
-
-    private var todaySummary: String {
-        switch todayCount {
-        case 0: return "Not yet"
-        case 1: return "Done once"
-        default: return "Done \(todayCount) times"
-        }
+    /// Every log from today, newest first.
+    private var todayEvents: [TriggerEvent] {
+        events.filter { Calendar.current.isDateInToday($0.date) }
     }
 
     var body: some View {
         List {
             Section {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Today")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(todaySummary)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(todayCount == 0 ? Color.secondary : trigger.accent)
+                TaskVisualView(
+                    kind: trigger.viewKind,
+                    trigger: trigger,
+                    events: events,
+                    names: userNames,
+                    myUid: Auth.auth().currentUser?.uid
+                )
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+
+                if trigger.isCounted {
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await count(up: false) }
+                        } label: {
+                            Label("Remove one", systemImage: "minus")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(counting || trigger.todayCount == 0)
+                        Button {
+                            Task { await count(up: true) }
+                        } label: {
+                            Label("Add one", systemImage: "plus")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(counting)
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                 }
-                if trigger.visualization == .counter {
-                    HStack {
-                        Text("Total")
-                            .font(.subheadline)
+
+                Picker(selection: viewBinding) {
+                    ForEach(TaskViewKind.allCases) { kind in
+                        Label(kind.title, systemImage: kind.systemImage).tag(kind)
+                    }
+                } label: {
+                    Text("Show as")
+                }
+                .pickerStyle(.menu)
+                if let viewError {
+                    Text(viewError).font(.caption).foregroundStyle(.red)
+                }
+            }
+
+            Section {
+                if let historyError {
+                    Text(historyError)
+                        .foregroundStyle(.red)
+                } else {
+                    ContributionGraphView(events: events, accent: trigger.accent)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    if trigger.visualization == .counter {
+                        HStack {
+                            Text("Total")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(trigger.eventCount ?? events.count)")
+                                .fontWeight(.semibold)
+                        }
+                        .font(.subheadline)
+                    }
+                    if events.isEmpty {
+                        Text("No activity yet. Check the circle on a day you do this.")
                             .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(trigger.eventCount ?? events.count)")
-                            .font(.subheadline.weight(.semibold))
+                    } else if todayEvents.isEmpty {
+                        Text("Nothing logged today yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Today")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(todayEvents) { event in
+                            HStack {
+                                Text(userNames[event.loggedByUid] ?? "Someone")
+                                Spacer()
+                                Text(event.date.formatted(date: .omitted, time: .shortened))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
+            } header: {
+                Text("History")
             }
 
             if !ApprchPlatform.isIOSAppOnMac {
@@ -69,29 +142,144 @@ struct TriggerDetailView: View {
                 }
             }
 
-            Section("History") {
-                if let historyError {
-                    Text(historyError)
-                        .foregroundStyle(.red)
-                } else {
-                    ContributionGraphView(events: events, accent: trigger.accent)
-                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                    if events.isEmpty {
-                        Text("No activity yet. Check the circle on a day you do this.")
+            if NFCTagController.isAvailable, let taskId = trigger.id {
+                Section {
+                    if trigger.linkedTags.isEmpty {
+                        Text("No tags listed yet. Link a tag, or scan one that already has this task.")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(events.prefix(8))) { event in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(userNames[event.loggedByUid] ?? "Someone")
-                                Text(event.date.apprchRelativeString)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    }
+                    ForEach(trigger.linkedTags, id: \.id) { item in
+                        HStack {
+                            Button {
+                                renameText = item.tag.name
+                                renamingTag = item.id
+                            } label: {
+                                Label(item.tag.name, systemImage: "tag")
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
                             }
-                            .padding(.vertical, 2)
+                            .buttonStyle(.borderless)
+                            .accessibilityHint("Rename this tag")
+
+                            if instantTags.contains(item.id) {
+                                Button {
+                                    instantTarget = InstantLogTarget(trigger: trigger, tagId: item.id, tagName: item.tag.name)
+                                } label: {
+                                    Label("Instant", systemImage: "bolt.fill")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(ApprchTheme.accent)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityHint("Logs through a Shortcuts automation")
+                            }
                         }
+                        .swipeActions {
+                            Button("Unlink", role: .destructive) {
+                                // Wipes the sticker itself, so it stops opening this task.
+                                nfc.clear(onlyTag: (id: item.id, name: item.tag.name)) { _ in
+                                    InstantLogStore.setInstant(item.id, false)
+                                    Task { await TaskTags.remove(taskId: taskId, tagId: item.id) }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Tags")
+                } footer: {
+                    if !trigger.linkedTags.isEmpty {
+                        Text("Tap a tag to rename it. Swipe left to unlink it; you’ll hold your iPhone on that sticker to erase it.")
+                    }
+                }
+
+                Section {
+                    Button {
+                        guard let url = URL(string: AppLinks.tagURL(triggerId: taskId)) else { return }
+                        nfc.write(url: url)
+                    } label: {
+                        Label("Link another tag", systemImage: "wave.3.right")
+                    }
+                    Button {
+                        nfc.clear { url in
+                            Task { clearedTag = await ClearedTagPrompt.make(from: url) }
+                        }
+                    } label: {
+                        Label("Remove a tag", systemImage: "tag.slash")
+                    }
+                } footer: {
+                    Text("A task can live on more than one tag. Removing a tag leaves the task unless you delete it too.")
+                }
+
+                Section {
+                    Button {
+                        instantTarget = InstantLogTarget(trigger: trigger)
+                    } label: {
+                        Label("Log without opening Apprch", systemImage: "bolt")
+                    }
+                } footer: {
+                    Text("For stickers you tap a lot. A Shortcuts automation logs the tap by itself, with no notification to open.")
+                }
+            }
+
+            if trigger.id != nil {
+                Section {
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        Label("Delete task", systemImage: "trash")
+                    }
+                    .disabled(deleting)
+                    // Attached to the button so the popover points at it, not the top of the screen.
+                    .confirmationDialog(
+                        "Delete “\(trigger.name)”?",
+                        isPresented: $confirmingDelete,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Delete task", role: .destructive) {
+                            guard let taskId = trigger.id else { return }
+                            deleting = true
+                            Task {
+                                await deleteClearedTask(taskId)
+                                deleting = false
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This removes the task and its history for everyone in the group. Stickers linked to it keep the link until you remove the tag.")
                     }
                 }
             }
+        }
+        .tagLinkConflictAlert(nfc, taskName: trigger.name)
+        .alert("Rename tag", isPresented: Binding(
+            get: { renamingTag != nil },
+            set: { if !$0 { renamingTag = nil } }
+        )) {
+            TextField("e.g. Kitchen door", text: $renameText)
+            Button("Save") {
+                guard let tagId = renamingTag, let taskId = trigger.id else { return }
+                let name = renameText
+                renamingTag = nil
+                Task {
+                    do {
+                        try await TaskTags.rename(taskId: taskId, tagId: tagId, to: name)
+                    } catch {
+                        renameError = EventStore.userFacingMessage(for: error)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { renamingTag = nil }
+        } message: {
+            Text("Give this sticker a name so you can tell your tags apart.")
+        }
+        .alert("Couldn’t rename the tag", isPresented: Binding(
+            get: { renameError != nil },
+            set: { if !$0 { renameError = nil } }
+        )) {
+            Button("OK", role: .cancel) { renameError = nil }
+        } message: {
+            Text(renameError ?? "")
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -133,6 +321,23 @@ struct TriggerDetailView: View {
         .sheet(isPresented: $showingAddWidget) {
             AddHeatmapWidgetSheet(trigger: trigger)
         }
+        .tagClearAlert(prompt: $clearedTag) { taskId in
+            Task { await deleteClearedTask(taskId) }
+        }
+        .alert("Couldn’t delete the task", isPresented: Binding(
+            get: { clearError != nil },
+            set: { if !$0 { clearError = nil } }
+        )) {
+            Button("OK", role: .cancel) { clearError = nil }
+        } message: {
+            Text(clearError ?? "")
+        }
+        .sheet(item: $instantTarget, onDismiss: refreshInstantTags) { target in
+            InstantLogSetupView(target: target, onChange: refreshInstantTags)
+        }
+        .onChange(of: trigger.linkedTags.map(\.id), initial: true) { _, _ in
+            refreshInstantTags()
+        }
         .onAppear { startListening() }
         .onChange(of: trigger.groupId) { _, _ in
             startListening()
@@ -141,6 +346,57 @@ struct TriggerDetailView: View {
             eventsListener?.remove()
             triggerListener?.remove()
         }
+    }
+
+    private func refreshInstantTags() {
+        instantTags = Set(trigger.linkedTags.map(\.id).filter(InstantLogStore.isInstant))
+    }
+
+    private func deleteClearedTask(_ taskId: String) async {
+        do {
+            try await TaskStore.delete(taskId: taskId)
+            clearedTag = nil
+            if taskId == trigger.id { dismiss() }
+        } catch {
+            clearedTag = nil
+            clearError = EventStore.userFacingMessage(for: error)
+        }
+    }
+
+    /// Saves which view this task shows, for everyone in the space.
+    private var viewBinding: Binding<TaskViewKind> {
+        Binding(
+            get: { trigger.viewKind },
+            set: { kind in
+                guard let id = trigger.id else { return }
+                trigger.defaultView = kind.rawValue
+                Task {
+                    do {
+                        try await Firestore.firestore().collection("tasks").document(id)
+                            .updateData(["defaultView": kind.rawValue])
+                        viewError = nil
+                    } catch {
+                        viewError = "Couldn’t save the view. Try again."
+                    }
+                }
+            }
+        )
+    }
+
+    private func count(up: Bool) async {
+        guard let id = trigger.id else { return }
+        counting = true
+        do {
+            if up {
+                let result = try await EventStore.log(triggerId: id, groupId: trigger.groupId, countUp: true)
+                LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: true)
+            } else {
+                try await EventStore.undoOne(triggerId: id, groupId: trigger.groupId)
+            }
+        } catch {
+            viewError = EventStore.userFacingMessage(for: error)
+        }
+        counting = false
     }
 
     private func startListening() {

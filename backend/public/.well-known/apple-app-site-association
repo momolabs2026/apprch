@@ -1,15 +1,13 @@
 {
   "applinks": {
-    "apps": [],
     "details": [
-      {
-        "appID": "BWVF6H8HMY.com.momo-labs.Apprch",
-        "paths": ["/t/*"]
-      },
       {
         "appIDs": ["BWVF6H8HMY.com.momo-labs.Apprch"],
         "components": [
-          { "/": "/t/*" }
+          {
+            "/": "/t/*",
+            "comment": "Task links written on NFC tags"
+          }
         ]
       }
     ]

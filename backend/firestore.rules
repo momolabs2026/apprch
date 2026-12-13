@@ -19,6 +19,26 @@ service cloud.firestore {
       allow write: if signedIn() && request.auth.uid == uid;
     }
 
+    // Optional signup questions. Write-only so answers stay private to Apprch.
+    match /surveys/{uid} {
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+          ['useCases', 'usingWith', 'nfcTags', 'heardFrom', 'skipped', 'platform', 'answeredAt'])
+        && request.resource.data.useCases is list
+        && request.resource.data.useCases.size() <= 10
+        && request.resource.data.usingWith is list
+        && request.resource.data.usingWith.size() <= 10;
+    }
+
+    // Free plan: a group holds 2 people; Apprch Plus groups (plus == true) have no cap.
+    // Groups already over the cap keep their members but can't grow.
+    function memberCountAllowed() {
+      return resource.data.get('plus', false) == true
+        || request.resource.data.memberUids.size() <= 2
+        || request.resource.data.memberUids.size() <= resource.data.memberUids.size();
+    }
+
     match /groups/{groupId} {
       allow read: if signedIn()
         && request.auth.uid in resource.data.memberUids;
@@ -38,6 +58,7 @@ service cloud.firestore {
             && request.resource.data.solo != true
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['memberUids'])
+            && memberCountAllowed()
           )
           || (
             resource.data.solo != true
@@ -81,11 +102,21 @@ service cloud.firestore {
       allow delete: if isMemberOf(resource.data.groupId);
     }
 
+    // A second log of the same task within 5 seconds is a double tap, not a new log.
+    // Counted goals (dailyTarget set) are exempt: quick +1 taps are on purpose.
+    function notDuplicateLog(taskId) {
+      let task = get(/databases/$(database)/documents/tasks/$(taskId)).data;
+      return task.get('dailyTarget', null) != null
+        || task.get('lastLoggedAt', null) == null
+        || request.time > task.lastLoggedAt + duration.value(5, 's');
+    }
+
     match /events/{eventId} {
       allow read: if isMemberOf(resource.data.groupId);
       allow create: if isMemberOf(request.resource.data.groupId)
         && request.resource.data.taskId is string
-        && request.resource.data.loggedByUid == request.auth.uid;
+        && request.resource.data.loggedByUid == request.auth.uid
+        && notDuplicateLog(request.resource.data.taskId);
       allow update: if isMemberOf(resource.data.groupId)
         && isMemberOf(request.resource.data.groupId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupId']);

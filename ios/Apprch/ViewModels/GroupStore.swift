@@ -107,7 +107,20 @@ enum GroupStore {
             forDocument: db.collection("users").document(uid),
             merge: true
         )
-        try await batch.commit()
+        do {
+            try await batch.commit()
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // The code was valid, so a refusal here is the free-plan member cap in the rules.
+            throw GroupStoreError.groupFull
+        }
+    }
+
+    /// Free groups hold this many members. Keep in sync with firestore.rules and the joinGroup function.
+    static let freeMemberLimit = 2
+
+    static func isFull(members: [String], data: [String: Any]) -> Bool {
+        members.count >= freeMemberLimit && (data["plus"] as? Bool) != true
     }
 
     static func setActiveSpace(_ groupId: String) async throws {
@@ -210,6 +223,9 @@ enum GroupStore {
         }
         if members.contains(uid) {
             throw GroupStoreError.alreadyMember
+        }
+        if isFull(members: members, data: data) {
+            throw GroupStoreError.groupFull
         }
         try await groupRef.updateData(["memberUids": FieldValue.arrayUnion([uid])])
     }
@@ -434,6 +450,7 @@ enum GroupStoreError: LocalizedError {
     case needsName
     case nameTooLong
     case alreadyMember
+    case groupFull
 
     var errorDescription: String? {
         switch self {
@@ -444,6 +461,7 @@ enum GroupStoreError: LocalizedError {
         case .needsName: return "Give the group a name first."
         case .nameTooLong: return "Group name is too long!"
         case .alreadyMember: return "They’re already in this group."
+        case .groupFull: return "This group is full on the free plan."
         }
     }
 }

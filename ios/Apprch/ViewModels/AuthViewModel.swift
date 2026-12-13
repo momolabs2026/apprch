@@ -7,6 +7,12 @@ struct PendingTrigger: Identifiable {
     let id: String
 }
 
+/// A task was just logged from a tag; the Today card or group card for that space pops confetti.
+struct LogCelebration: Equatable {
+    let id = UUID()
+    let groupId: String
+}
+
 @MainActor
 final class AuthViewModel: ObservableObject {
 
@@ -19,7 +25,12 @@ final class AuthViewModel: ObservableObject {
 
     @Published var state: AppState = .loading
     @Published var pendingTrigger: PendingTrigger?
+    @Published var logCelebration: LogCelebration?
+    /// A scanned sticker points at a task that was deleted (or isn't shared with you).
+    @Published var orphanTagTaskId: String?
     @Published var linkErrorMessage: String?
+    /// A scanned sticker whose task was never saved; Home opens the create form for it.
+    @Published var tagDraftId: String?
     @Published var profileName: String = ""
     @Published var profileEmail: String = ""
     @Published var profilePhotoBase64: String?
@@ -139,6 +150,11 @@ final class AuthViewModel: ObservableObject {
 
     func handleIncomingURL(_ url: URL) {
         if let triggerId = AppLinks.triggerId(from: url) {
+            if TagDrafts.contains(triggerId) {
+                // A sticker linked to a task whose form was cancelled: reopen the form.
+                tagDraftId = triggerId
+                return
+            }
             presentTrigger(id: triggerId)
             return
         }
@@ -149,12 +165,51 @@ final class AuthViewModel: ObservableObject {
         pendingTrigger = nil
     }
 
+    /// Logs the task from a tag tapped outside the app, then jumps to its space,
+    /// where the card fills and pops confetti. No full-screen overlay.
+    func logPendingTrigger() async {
+        guard let pending = pendingTrigger else { return }
+        for _ in 0..<20 where Auth.auth().currentUser == nil {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        do {
+            let snapshot = try await Firestore.firestore().collection("tasks").document(pending.id).getDocument()
+            guard snapshot.exists, let trigger = try? snapshot.data(as: Trigger.self) else {
+                orphanTagTaskId = pending.id
+                pendingTrigger = nil
+                return
+            }
+            try await EventStore.log(triggerId: pending.id, groupId: trigger.groupId)
+            await selectSpace(trigger.groupId)
+            celebrateLog(groupId: trigger.groupId)
+        } catch where Self.isTaskGone(error) {
+            orphanTagTaskId = pending.id
+        } catch {
+            showLinkError(EventStore.userFacingMessage(for: error))
+        }
+        if pendingTrigger?.id == pending.id { pendingTrigger = nil }
+    }
+
+    /// Reading a deleted task is refused by the rules, so “permission denied” means it's gone.
+    static func isTaskGone(_ error: Error) -> Bool {
+        if case EventStoreError.unavailable = error { return true }
+        let nsError = error as NSError
+        return nsError.domain == FirestoreErrorDomain
+            && nsError.code == FirestoreErrorCode.permissionDenied.rawValue
+    }
+
+    func celebrateLog(groupId: String) {
+        logCelebration = LogCelebration(groupId: groupId)
+    }
+
     func showLinkError(_ message: String) {
         pendingTrigger = nil
         linkErrorMessage = message
     }
 
     func selectSpace(_ groupId: String) async {
+        // Already there: re-selecting reloads Home, which made the cards collapse and grow back.
+        if case .ready(let active, _) = state, active.id == groupId { return }
         do {
             try await GroupStore.setActiveSpace(groupId)
         } catch {

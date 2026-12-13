@@ -38,3 +38,8 @@ android/**/*.iml
 # Xcode
 ios/**/*.xcworkspace/xcuserdata/
 ios/**/*.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
+
+# Local-only: simulator screenshots/backups, context exports, archives
+apprch-sim-screens/
+nfc-pairing-haptics-context/
+*.zip

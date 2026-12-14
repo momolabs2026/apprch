@@ -890,6 +890,8 @@ struct WidgetGalleryPages: View {
     let title: String
     let options: [WidgetOption]
     let initial: WidgetOption?
+    /// True when the previews use sample data because the task has no logs yet.
+    var sample = false
     let actionTitle: String
     let render: (WidgetOption, PlaygroundMetrics) -> AnyView
     let onPick: (WidgetOption) -> Void
@@ -923,7 +925,7 @@ struct WidgetGalleryPages: View {
 
                 if let current {
                     VStack(spacing: 4) {
-                        Text("\(current.name) · \(current.size.title)")
+                        Text("\(current.name) · \(current.size.title)\(sample && current.style != .summary ? " · Sample data" : "")")
                             .font(ApprchFont.headline())
                             .foregroundStyle(ApprchTheme.ink)
                         Text(current.description)
@@ -964,6 +966,7 @@ struct WidgetGallerySheet: View {
     let title: String
     let options: [WidgetOption]
     let initial: WidgetOption?
+    var sample = false
     let actionTitle: String
     let render: (WidgetOption, PlaygroundMetrics) -> AnyView
     let onPick: (WidgetOption) -> Void
@@ -971,7 +974,7 @@ struct WidgetGallerySheet: View {
 
     var body: some View {
         NavigationStack {
-            WidgetGalleryPages(title: title, options: options, initial: initial, actionTitle: actionTitle, render: render) { option in
+            WidgetGalleryPages(title: title, options: options, initial: initial, sample: sample, actionTitle: actionTitle, render: render) { option in
                 onPick(option)
                 dismiss()
             }

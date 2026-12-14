@@ -173,7 +173,7 @@ struct HomeDashboardView: View {
             hasWidgets = !visible.isEmpty
         }
         .sheet(isPresented: $showingAdd) {
-            AddWidgetSheet(spaces: spaces, tasks: Array(tasks.values), render: { option, base, metrics in
+            AddWidgetSheet(spaces: spaces, tasks: Array(tasks.values), hasHistory: { !(events[$0] ?? []).isEmpty }, render: { option, base, metrics in
                 AnyView(preview(option, base: base, metrics: metrics))
             }) { widget in
                 let taskWidgets = widgets.filter { $0.style != .summary }.count
@@ -240,6 +240,7 @@ struct HomeDashboardView: View {
                     title: "\(task.icon) \(task.name)",
                     options: WidgetOption.options(for: task, isSolo: spaces.first { $0.id == widget.spaceId }?.solo ?? true),
                     initial: WidgetOption(style: widget.style, size: widget.resolvedSize),
+                    sample: (events[widget.taskId] ?? []).isEmpty,
                     actionTitle: "Save",
                     render: { option, metrics in AnyView(preview(option, base: widget, metrics: metrics)) }
                 ) { option in
@@ -281,15 +282,6 @@ struct HomeDashboardView: View {
                                subtitle: spaces.first { $0.id == base.spaceId }?.title) {
                     SizedTaskVisual(kind: kind, size: option.size, trigger: sample.trigger,
                                     events: sample.events, names: sample.names, myUid: PreviewSample.me)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    Text("Sample")
-                        .font(ApprchFont.caption(.semibold))
-                        .foregroundStyle(ApprchTheme.inkSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(10)
                 }
             } else {
                 sizedCard(widget, task: task, frame: frame)
@@ -747,6 +739,8 @@ struct HomeDashboardView: View {
 private struct AddWidgetSheet: View {
     let spaces: [Space]
     let tasks: [Trigger]
+    /// Tasks without logs preview with sample data, and the caption says so.
+    let hasHistory: (String) -> Bool
     let render: (WidgetOption, HomeWidget, PlaygroundMetrics) -> AnyView
     let onAdd: (HomeWidget) -> Void
 
@@ -812,6 +806,7 @@ private struct AddWidgetSheet: View {
             title: "\(task.icon) \(task.name)",
             options: WidgetOption.options(for: task, isSolo: space.solo),
             initial: nil,
+            sample: !hasHistory(task.id ?? ""),
             actionTitle: "Add Widget",
             render: { option, metrics in render(option, base, metrics) }
         ) { option in

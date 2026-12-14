@@ -443,6 +443,26 @@ struct SizedTodaySummary: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
+                // Each task as a little chip, filled in once it's done today.
+                HStack(spacing: 6) {
+                    ForEach(Array(tasks.sorted { $0.name < $1.name }.prefix(8)), id: \.name) { task in
+                        Text(task.icon)
+                            .font(.system(size: 14))
+                            .frame(width: 28, height: 28)
+                            .background(.white.opacity(task.isCompletedToday ? 0.95 : 0.18), in: Circle())
+                            .overlay(alignment: .bottomTrailing) {
+                                if task.isCompletedToday {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(ApprchColor.Tertiary.c300, ApprchColor.Primary.c500)
+                                        .offset(x: 2, y: 2)
+                                }
+                            }
+                            .accessibilityLabel("\(task.name), \(task.isCompletedToday ? "done" : "not done")")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 Spacer(minLength: 0)
                 TodayCard(spaceId: spaceId, done: done, total: tasks.count, streak: streak, title: title)
             }
@@ -631,6 +651,7 @@ struct MiniHeatmap: View {
             let cell = max(2, min(byHeight, byWidth))
             let columns = max(weeks, Int((geo.size.width + gap) / (cell + gap)))
             VStack(alignment: .leading, spacing: 0) {
+                if !caption && !legend { Spacer(minLength: 0) }
                 if caption {
                     Text(count(weeks: columns) == 1 ? "Once in \(columns) weeks" : "\(count(weeks: columns)) times in \(columns) weeks")
                         .font(ApprchFont.caption(.semibold))
@@ -652,7 +673,9 @@ struct MiniHeatmap: View {
                     }
                     .frame(height: legendHeight, alignment: .bottom)
                 }
+                if !caption && !legend { Spacer(minLength: 0) }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .accessibilityElement()
         .accessibilityLabel("Heatmap of recent weeks")
@@ -678,13 +701,20 @@ struct MiniHeatmap: View {
                 for row in 0..<7 {
                     // Newest week on the right, matching the widget.
                     let offset = (weeks - 1 - column) * 7 + (fromWeekStart - row)
-                    guard offset >= 0, let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
                     let rect = CGRect(x: CGFloat(column) * (cell + gap), y: CGFloat(row) * (cell + gap), width: cell, height: cell)
-                    let path = Path(roundedRect: rect, cornerRadius: max(1.5, cell * 0.22))
+                    let radius = max(1.5, cell * 0.22)
+                    let path = Path(roundedRect: rect, cornerRadius: radius)
+                    // Later this week: a faint placeholder, so every column is a whole week.
+                    guard offset >= 0, let day = calendar.date(byAdding: .day, value: -offset, to: today) else {
+                        context.fill(path, with: .color(empty.opacity(0.35)))
+                        continue
+                    }
                     let count = counts[day] ?? 0
                     context.fill(path, with: .color(count == 0 ? empty : fills[min(3, count - 1)]))
                     if day == today {
-                        context.stroke(path, with: .color(.primary.opacity(0.5)), lineWidth: 1)
+                        // Inside the cell's edge, so it never pokes out of the grid.
+                        let inset = Path(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: max(1, radius - 0.75))
+                        context.stroke(inset, with: .color(.primary.opacity(0.55)), lineWidth: 1.5)
                     }
                 }
             }
@@ -1010,41 +1040,67 @@ struct Jiggle: ViewModifier {
     }
 }
 
-/// The corner handle in Edit Home: drag it out or in and the widget snaps Small → Medium → Large.
+/// Edit Home's resize corner, like iOS: a dark arc hugs the bottom-right corner. Drag it and an outline
+/// follows your finger, showing the size it will snap to; let go and the widget takes that size.
 struct ResizeHandle: View {
     let size: WidgetSize
     let metrics: PlaygroundMetrics
+    var cornerRadius: CGFloat = 22
     let onSnap: (WidgetSize) -> Void
 
-    @State private var start: WidgetSize?
-    @State private var snaps = 0
+    @State private var translation: CGSize?
+    @State private var target: WidgetSize?
 
     var body: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(ApprchTheme.ink)
-            .frame(width: 28, height: 28)
-            .background(.regularMaterial, in: Circle())
-            .overlay(Circle().strokeBorder(.black.opacity(0.06)))
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .onChanged { value in
-                        let base = start ?? size
-                        if start == nil { start = size }
-                        let frame = metrics.size(for: base)
-                        let width = frame.width + value.translation.width
-                        let height = frame.height + value.translation.height
-                        let target = Self.snap(width: width, height: height, metrics: metrics)
-                        if target != size {
-                            snaps += 1
-                            onSnap(target)
-                        }
+        let base = metrics.size(for: size)
+        ZStack(alignment: .topLeading) {
+            if let translation {
+                let large = metrics.size(for: .large)
+                let width = min(max(base.width + translation.width, metrics.column * 0.85), metrics.width)
+                let height = min(max(base.height + translation.height, metrics.column * 0.85), large.height + metrics.step)
+                let snapped = metrics.size(for: target ?? size)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(ApprchTheme.accent.opacity(0.08))
+                    .strokeBorder(ApprchTheme.accent, lineWidth: 2.5)
+                    .frame(width: snapped.width, height: snapped.height)
+                    .overlay {
+                        Text((target ?? size).title)
+                            .font(ApprchFont.subhead(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(ApprchTheme.accent, in: Capsule())
                     }
-                    .onEnded { _ in start = nil }
-            )
-            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: snaps)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color(white: 0.25), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .frame(width: width, height: height)
+            }
+        }
+        .frame(width: base.width, height: base.height, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .overlay(alignment: .bottomTrailing) { corner }
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: target)
+    }
+
+    private var corner: some View {
+        CornerArc(radius: cornerRadius)
+            .stroke(Color(white: 0.22), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            .frame(width: 48, height: 48)
+            .contentShape(Rectangle())
+            .gesture(ImmediateDrag { change in
+                translation = change
+                let base = metrics.size(for: size)
+                let next = Self.snap(width: base.width + change.width, height: base.height + change.height, metrics: metrics)
+                if next != (target ?? size) { target = next }
+            } onEnd: { committed in
+                let final = target
+                withAnimation(.smooth(duration: 0.2)) {
+                    translation = nil
+                    target = nil
+                }
+                if committed, let final, final != size { onSnap(final) }
+            })
+            .accessibilityElement()
             .accessibilityLabel("Resize")
             .accessibilityValue(size.title)
             .accessibilityAdjustableAction { direction in
@@ -1063,5 +1119,56 @@ struct ResizeHandle: View {
         if width < metrics.column + (metrics.width - metrics.column) / 2 { return .small }
         if height < metrics.column + (metrics.column + metrics.step) / 2 { return .medium }
         return .large
+    }
+}
+
+/// The quarter-circle that hugs a widget's bottom-right corner in Edit Home.
+private struct CornerArc: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        // Centered where the card's rounded corner is centered, a little outside the card's edge.
+        let center = CGPoint(x: rect.maxX - radius, y: rect.maxY - radius)
+        var path = Path()
+        path.addArc(center: center, radius: radius + 3, startAngle: .degrees(5), endAngle: .degrees(85), clockwise: false)
+        return path
+    }
+}
+
+/// A drag that starts the moment a finger lands, so the scroll view and the reorder drag
+/// can't take the touch first. Reports the finger's movement; `onEnd(false)` if cancelled.
+private struct ImmediateDrag: UIGestureRecognizerRepresentable {
+    let onChange: (CGSize) -> Void
+    let onEnd: (Bool) -> Void
+
+    final class Coordinator {
+        var start: CGPoint = .zero
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = recognizer.location(in: recognizer.view?.window)
+        switch recognizer.state {
+        case .began:
+            context.coordinator.start = point
+            onChange(.zero)
+        case .changed:
+            let start = context.coordinator.start
+            onChange(CGSize(width: point.x - start.x, height: point.y - start.y))
+        case .ended:
+            onEnd(true)
+        case .cancelled, .failed:
+            onEnd(false)
+        default:
+            break
+        }
     }
 }

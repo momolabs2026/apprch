@@ -342,11 +342,10 @@ struct HomeDashboardView: View {
                     .offset(x: -9, y: -9)
                     .accessibilityLabel("Remove widget")
                 }
-                .overlay(alignment: .bottomTrailing) {
+                .overlay {
                     ResizeHandle(size: widget.resolvedSize, metrics: metrics) { size in
                         resize(widget, to: size)
                     }
-                    .offset(x: 6, y: 6)
                 }
                 .opacity(dragging == widget.id ? 0.35 : 1)
                 .draggable(widget.id.uuidString) {

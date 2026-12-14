@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Apprch Plus copy. Same words as ios/Apprch/Plus/PlusCopy.strings. Keep it honest: "help fund", "we hope to make". -->
+<resources>
+    <string name="plus_title">Apprch is made by a tiny team</string>
+    <string name="plus_point_free">Logging your tasks stays free, forever. No ads, and we never sell your data.</string>
+    <string name="plus_point_servers">Plus pays for the servers and lets us keep building new features.</string>
+    <string name="plus_point_figurines">It also helps fund something we’re excited about: little Apprch figurines with a tag inside, so a tap on your shelf logs a task. We hope to make them, and Plus is how we get there.</string>
+    <string name="plus_point_thanks">Thank you for helping a small studio keep going.</string>
+
+    <string name="plus_features_title">What Plus adds</string>
+    <string name="plus_feature_members">More than 2 people in a group</string>
+    <string name="plus_feature_groups">More than one group or household</string>
+    <string name="plus_feature_views">Every view for every task</string>
+    <string name="plus_feature_history">Your full history, plus CSV export</string>
+    <string name="plus_feature_widgets">As many Home widgets as you like</string>
+    <string name="plus_feature_split">Who-does-what stats for your group</string>
+
+    <string name="plus_restore">Restore purchases</string>
+    <string name="plus_terms">Terms</string>
+    <string name="plus_privacy">Privacy</string>
+    <string name="plus_cancel_anytime">Cancel anytime in Google Play. Subscriptions renew until you cancel.</string>
+    <string name="plus_not_set_up">Apprch Plus isn’t available in this build yet. Everything free keeps working.</string>
+    <string name="plus_thanks">You have Apprch Plus. Thank you!</string>
+    <string name="plus_upgrade">Upgrade</string>
+
+    <string name="plus_reason_more_members">Free groups hold 2 people. Plus lets more people join.</string>
+    <string name="plus_reason_more_groups">Free accounts have one group. Plus lets you make or join more.</string>
+    <string name="plus_reason_more_views">Each task’s own view and the heatmap are free. Plus unlocks the rest.</string>
+    <string name="plus_reason_full_history">Free shows the last 90 days. Plus keeps your whole history.</string>
+    <string name="plus_reason_csv_export">Exporting your history is part of Plus.</string>
+    <string name="plus_reason_more_widgets">One task widget is free. Plus lets you add as many as you like.</string>
+    <string name="plus_reason_person_split">Who-does-what stats are part of Plus.</string>
+
+    <string name="plus_profile_row">Apprch Plus</string>
+    <string name="plus_profile_active">Active</string>
+</resources>

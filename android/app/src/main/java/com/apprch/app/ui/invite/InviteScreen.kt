@@ -55,6 +55,8 @@ fun InviteScreen(groupId: String, onDismiss: () -> Unit) {
     var addedIds by remember { mutableStateOf(setOf<String>()) }
     var isSearching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
+    var paywall by remember { mutableStateOf<com.apprch.app.plus.PlusFeature?>(null) }
+    paywall?.let { com.apprch.app.plus.PaywallDialog(it) { paywall = null } }
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
     val excluded = memberIds + addedIds + setOfNotNull(FirebaseAuth.getInstance().currentUser?.uid)
@@ -154,6 +156,7 @@ fun InviteScreen(groupId: String, onDismiss: () -> Unit) {
                                             results = results.filterNot { it.id == person.id }
                                         } catch (e: Exception) {
                                             searchError = GroupStore.userFacingMessage(e)
+                                            if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                                         }
                                     }
                                 }) { Text("Add") }

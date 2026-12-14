@@ -1,11 +1,15 @@
 import SwiftUI
+import FirebaseAuth
 
 struct RootView: View {
     @EnvironmentObject var authVM: AuthViewModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("apprch.appearance") private var appearanceRaw = AppAppearance.system.rawValue
     @AppStorage("apprch.hasSeenOnboarding") private var hasSeenOnboarding = false
-    @State private var splashDone = false
+    /// Signed in already (Firebase restores it from the keychain at launch): skip the splash and go
+    /// straight to Home. The animated splash only plays for someone who still has to sign in.
+    @State private var splashDone = Auth.auth().currentUser != nil
+    @Environment(\.colorScheme) private var scheme
     @State private var replayingOnboarding = ProcessInfo.processInfo.arguments.contains("-showOnboarding")
     @State private var replayingSteps = ProcessInfo.processInfo.arguments.contains("-showSteps")
 
@@ -51,7 +55,10 @@ struct RootView: View {
     private var showsWelcome: Bool {
         guard splashDone else { return true }
         switch authVM.state {
-        case .loading, .unauthenticated:
+        case .loading:
+            // Signed in, loading your spaces: Home's paper shows instead of the splash.
+            return Auth.auth().currentUser == nil
+        case .unauthenticated:
             return true
         case .needsGroup, .ready:
             return false
@@ -62,7 +69,7 @@ struct RootView: View {
     private var appContent: some View {
         switch authVM.state {
         case .loading, .unauthenticated:
-            Color.clear
+            DotGridBackground.paper(scheme).ignoresSafeArea()
 
         case .needsGroup:
             GroupSetupView()

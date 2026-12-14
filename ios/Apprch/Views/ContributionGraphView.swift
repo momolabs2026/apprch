@@ -6,8 +6,24 @@ struct ContributionGraphView: View {
     /// 53 is a year. Cards show 12–16 weeks.
     var weeks: Int = 53
 
-    private let cell: CGFloat = 16
+    private let maxCell: CGFloat = 16
+    /// Below this the year scrolls sideways instead of shrinking further.
+    private let minCell: CGFloat = 10
     private let gap: CGFloat = 4
+    /// Width the grid can use, measured. Until then, cells draw at full size.
+    @State private var gridWidth: CGFloat?
+
+    /// Cells shrink to fit the width, so short ranges (cards, previews) never overflow.
+    private var cell: CGFloat {
+        guard let gridWidth, weeks > 0 else { return maxCell }
+        let fit = (gridWidth - CGFloat(weeks - 1) * gap) / CGFloat(weeks)
+        return max(minCell, min(maxCell, floor(fit * 2) / 2))
+    }
+
+    private var needsScroll: Bool {
+        guard let gridWidth else { return false }
+        return CGFloat(weeks) * cell + CGFloat(weeks - 1) * gap > gridWidth + 0.5
+    }
 
     var body: some View {
         let calendar = Calendar.current
@@ -51,6 +67,9 @@ struct ContributionGraphView: View {
                         }
                     }
                 }
+                .scrollDisabled(!needsScroll)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
             }
 
             HStack {
@@ -62,7 +81,7 @@ struct ContributionGraphView: View {
                     ForEach(0..<5, id: \.self) { level in
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(accent.heatmapFill(level: level))
-                            .frame(width: cell, height: cell)
+                            .frame(width: 12, height: 12)
                     }
                 }
                 Text("More")
@@ -87,8 +106,9 @@ struct ContributionGraphView: View {
     private func monthLabels(weeks: [[Date]], calendar: Calendar) -> some View {
         HStack(alignment: .center, spacing: gap) {
             ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
-                let show = index == 0 || calendar.component(.month, from: week[0])
-                    != calendar.component(.month, from: weeks[index - 1][0])
+                // The last two columns have no room for a label without running past the edge.
+                let show = index < weeks.count - 2 && (index == 0 || calendar.component(.month, from: week[0])
+                    != calendar.component(.month, from: weeks[index - 1][0]))
                 Color.clear
                     .frame(width: cell, height: 16)
                     .overlay(alignment: .leading) {

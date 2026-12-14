@@ -135,3 +135,16 @@ Changes go through a PR into `staging`. `@momolabs2026` reviews and merges in Gi
 ## License
 
 MIT
+
+## Apprch Plus (RevenueCat)
+
+Everything is free except group size: Plus (entitlement `plus`) unlocks 3+ people per group and 2+ groups. What needs Plus is listed in one place, `PlusRules.plusFeatures` (iOS) / `PlusRules.plusFeatures` (Android).
+
+- **Keys are never committed.** iOS: copy `ios/Apprch/Plus/RevenueCat.example.plist` to `RevenueCat.plist` (gitignored), fill in the public Apple SDK key, and add it to the Apprch target. Android: copy the lines from `android/local.properties.example` into `android/local.properties`. Without a key the apps run as free.
+- **Products:** `apprch_plus_monthly` ($3.99), `apprch_plus_yearly` ($29.99), optional `apprch_plus_lifetime`, with a 14-day free trial set up as an intro offer in App Store Connect / Play Console. Put them in RevenueCat's current offering, attached to the `plus` entitlement.
+- The Firebase uid is the RevenueCat app user id.
+- **Paywall copy:** `ios/Apprch/Plus/PlusCopy.strings` and `android/app/src/main/res/values/plus_strings.xml`.
+- **Server side:** the `revenuecatWebhook` function keeps `users/{uid}.plus` / `plusExpiresAt`, the `plus` custom claim and `plus` on the groups the user owns in sync. Set it up once:
+  1. `cd backend && firebase functions:secrets:set REVENUECAT_WEBHOOK_SECRET` (paste a long random string; it's stored in Secret Manager, never in the repo).
+  2. Deploy functions, then in RevenueCat → Integrations → Webhooks set the URL to `https://us-central1-<project-id>.cloudfunctions.net/revenuecatWebhook` and the Authorization header to the same string.
+  3. Tests: `cd backend/functions && npm test`.

@@ -95,24 +95,14 @@ struct HomeView: View {
             .safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
                 header
                     .padding(.bottom, 14)
-                    .background { headerBackdrop }
+                    // On Home the header floats straight on the dot page, no band.
+                    .background { headerLayer }
             }
             // One floating bar at the bottom: you, Solo/Groups, and +. Content scrolls under it.
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 bottomBar
             }
-            .background {
-                ZStack(alignment: .top) {
-                    ApprchTheme.paper
-                    LinearGradient(
-                        colors: [ApprchTheme.accent.opacity(0.14), ApprchTheme.accent.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 320)
-                }
-                .ignoresSafeArea()
-            }
+            .background { pageBackground }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingAddGroup) {
                 AddGroupSheet()
@@ -175,24 +165,13 @@ struct HomeView: View {
             .navigationDestination(item: $openTaskId) { taskId in
                 TaskScreen(taskId: taskId, spaces: spaces)
             }
-            .alert(
-                "This sticker’s task is gone",
-                isPresented: Binding(
-                    get: { authVM.orphanTagTaskId != nil },
-                    set: { if !$0 { authVM.orphanTagTaskId = nil } }
-                ),
-                presenting: authVM.orphanTagTaskId
-            ) { taskId in
-                Button("Make a new task") {
-                    authVM.orphanTagTaskId = nil
-                    // The sticker already carries this ID, so the new task takes it: no rescan.
-                    TagDrafts.remember(taskId, tagId: nil)
-                    openDraft(taskId)
-                }
-                .keyboardShortcut(.defaultAction)
-                Button("Not now", role: .cancel) { authVM.orphanTagTaskId = nil }
-            } message: { _ in
-                Text("The task it logged was deleted. Make a new task for this sticker? You won’t need to scan it again.\n\nTo use it for a task you already have, open that task and tap Link another tag.")
+            .onChange(of: authVM.orphanTagTaskId, initial: true) { _, taskId in
+                // Its task was deleted on purpose, so the sticker is simply free again: go straight
+                // to a new task. The sticker already carries this ID, so the new task takes it.
+                guard let taskId else { return }
+                authVM.orphanTagTaskId = nil
+                TagDrafts.remember(taskId, tagId: nil)
+                openDraftAfterScan(taskId)
             }
             .onChange(of: authVM.tagDraftId, initial: true) { _, taskId in
                 guard let taskId else { return }
@@ -217,10 +196,10 @@ struct HomeView: View {
         .tint(ApprchTheme.accent)
         .environment(\.celebrateNFC, celebrate)
         .environment(\.nfcSuccess, nfcSuccess)
-        .overlay(alignment: .bottom) {
-            // Sits just above the tab bar.
+        .overlay(alignment: .top) {
+            // Drops in from the top, where you hold the phone to a tag, clear of Create task and the tab bar.
             LogUndoToast()
-                .padding(.bottom, 84)
+                .padding(.top, 4)
         }
         .alert(
             "Couldn’t undo",
@@ -252,6 +231,8 @@ struct HomeView: View {
         let message = pending.count == 1
             ? "\(latest.title) logged"
             : "\(pending.count) tasks logged while you were away"
+        // Instant mode only gave a quiet banner, so this is where the chime and haptic land.
+        CelebrationChime.shared.play()
         celebrate(NFCSuccess(title: "Nice!", message: message) {})
         authVM.celebrateLog(groupId: latest.groupId)
     }
@@ -271,9 +252,8 @@ struct HomeView: View {
             linkEmptyTo: URL(string: AppLinks.tagURL(triggerId: newTaskId)),
             onEmpty: {
                 TagDrafts.remember(newTaskId, tagId: nfc.lastTagId)
-                celebrate(NFCSuccess(message: "Tag linked. Let’s make it a task!", inline: true) {
-                    openDraft(newTaskId)
-                })
+                // Nothing to celebrate yet: straight to “What are you tracking?”.
+                openDraftAfterScan(newTaskId)
             }
         )
     }
@@ -284,9 +264,15 @@ struct HomeView: View {
     }
 
     private func reopenDraft(_ taskId: String) {
-        celebrate(NFCSuccess(message: "This tag is linked. Let’s finish the task!", inline: true) {
+        openDraftAfterScan(taskId)
+    }
+
+    /// Waits for Apple's scan card to slide away, or the form's sheet can't open over it.
+    private func openDraftAfterScan(_ taskId: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
             openDraft(taskId)
-        })
+        }
     }
 
     private var spaceForScan: Space? {
@@ -314,6 +300,7 @@ struct HomeView: View {
                 return
             }
             let result = try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
+            if result == .logged { CelebrationChime.shared.play() }
             LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
@@ -337,6 +324,33 @@ struct HomeView: View {
 
     /// Frosted, tinted backdrop: strong at the top so the title keeps its contrast over blue
     /// cards, fading out at the bottom so there is no hard edge.
+    /// Home is one dot-grid page; the other tabs keep the paper with a soft blue wash.
+    @ViewBuilder private var pageBackground: some View {
+        if section == .home {
+            GeometryReader { geo in
+                let metrics = PlaygroundMetrics(containerWidth: geo.size.width)
+                DotGridBackground(step: metrics.step, originX: metrics.inset)
+            }
+            .ignoresSafeArea()
+        } else {
+            ZStack(alignment: .top) {
+                ApprchTheme.paper
+                LinearGradient(
+                    colors: [ApprchTheme.accent.opacity(0.14), ApprchTheme.accent.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 320)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// On Home the header floats straight on the dot page, with no band behind it.
+    @ViewBuilder private var headerLayer: some View {
+        if section != .home { headerBackdrop }
+    }
+
     private var headerBackdrop: some View {
         let tint = Color(light: 0xE6EDF7, dark: 0x131924)
         return ZStack {
@@ -722,10 +736,10 @@ private struct TriggerListView: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }
@@ -931,9 +945,11 @@ private struct EmptyTasksView: View {
                 linkEmptyTo: URL(string: AppLinks.tagURL(triggerId: newTaskId)),
                 onEmpty: {
                     TagDrafts.remember(newTaskId, tagId: nfc.lastTagId)
-                    celebrateNFC(NFCSuccess(message: "Tag linked. Let’s make it a task!", inline: true) {
+                    // Nothing to celebrate yet: straight to “What are you tracking?”.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(700))
                         onCreateLinked(newTaskId)
-                    })
+                    }
                 }
             )
     }
@@ -1057,6 +1073,7 @@ private struct AddGroupSheet: View {
     @State private var name = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1088,6 +1105,9 @@ private struct AddGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func create() async {
@@ -1098,6 +1118,7 @@ private struct AddGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }
@@ -1108,6 +1129,7 @@ private struct JoinGroupSheet: View {
     @State private var code = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1135,6 +1157,9 @@ private struct JoinGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func join() async {
@@ -1145,6 +1170,7 @@ private struct JoinGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }
@@ -1207,6 +1233,9 @@ private struct GroupSection: View {
     @State private var showingInvite = false
     @State private var showingRename = false
     @State private var openTaskId: String?
+    @State private var ownerUid: String?
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var deleteError: String?
 
     var body: some View {
         // A day counts toward a task's streak if anyone in the group logged it.
@@ -1252,9 +1281,13 @@ private struct GroupSection: View {
                             isToggling: togglingId == trigger.id,
                             onToggle: { Task { await toggleToday(trigger) } }
                         )
+                        .swipeToDelete(enabled: TaskDeletePermission.canDelete(trigger, solo: false, ownerUid: ownerUid)) {
+                            deleteRequest = .deleteTask(trigger, spaces: spaces, error: $deleteError)
+                        }
                     }
                 }
                 .background(ApprchTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             } else if hasLoaded {
                 Text("No shared tasks yet.")
                     .font(ApprchFont.subhead())
@@ -1267,6 +1300,9 @@ private struct GroupSection: View {
         }
         .onAppear(perform: startListening)
         .onDisappear(perform: stopListening)
+        .confirmDialog($deleteRequest)
+        .deleteErrorAlert($deleteError)
+        .task(id: space.id) { ownerUid = await TaskDeletePermission.ownerUid(groupId: space.id) }
         .sheet(isPresented: $showingCreate) {
             CreateTriggerView(
                 groupId: space.id,
@@ -1351,9 +1387,10 @@ private struct GroupSection: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }

@@ -1,11 +1,23 @@
 package com.apprch.app.ui.home
 
 import android.Manifest
+import android.widget.Toast
+import com.apprch.app.data.LogResult
 import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import com.apprch.app.data.TaskStore
+import com.apprch.app.ui.confirm.ConfirmDeleteTaskDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -274,6 +286,10 @@ private fun TaskList(
     var tasks by remember { mutableStateOf<List<Task>>(emptyList()) }
     var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var toggleError by remember { mutableStateOf<String?>(null) }
+    var ownerUid by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+
+    LaunchedEffect(space.id) { ownerUid = TaskStore.ownerUid(space.id) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -324,6 +340,10 @@ private fun TaskList(
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(tasks, key = { it.id }) { task ->
+                  SwipeToDeleteRow(
+                      enabled = TaskStore.canDelete(task, space.solo, ownerUid),
+                      onDelete = { deleting = task }
+                  ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -336,25 +356,62 @@ private fun TaskList(
                             supportingContent = { Text(activityText(task, names[task.lastLoggedByUid])) },
                             modifier = Modifier.weight(1f)
                         )
+                        if (task.isCounted) {
+                            Text(
+                                "${task.todayCount}/${task.dailyTarget}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                         IconButton(onClick = {
                             scope.launch {
                                 try {
-                                    EventStore.toggleToday(task.id, task.groupId, task.isCompletedToday)
+                                    val result = EventStore.toggleToday(
+                                        task.id, task.groupId, task.isCompletedToday, counted = task.isCounted
+                                    )
+                                    if (result == LogResult.AlreadyLogged) {
+                                        Toast.makeText(context, "${task.name} was already logged just now", Toast.LENGTH_SHORT).show()
+                                    }
                                 } catch (e: Exception) {
                                     toggleError = EventStore.userFacingMessage(e)
                                 }
                             }
                         }) {
                             Icon(
-                                imageVector = if (task.isCompletedToday) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
-                                contentDescription = if (task.isCompletedToday) "Mark not done today" else "Mark done today",
-                                tint = if (task.isCompletedToday) task.accent else Color.Unspecified
+                                imageVector = when {
+                                    task.isCompletedToday -> Icons.Filled.CheckCircle
+                                    task.isCounted -> Icons.Filled.Add
+                                    else -> Icons.Outlined.Circle
+                                },
+                                contentDescription = when {
+                                    task.isCounted -> "Add one to ${task.name}, ${task.todayCount} of ${task.dailyTarget} today"
+                                    task.isCompletedToday -> "Mark not done today"
+                                    else -> "Mark done today"
+                                },
+                                tint = if (task.isCompletedToday || task.isCounted) task.accent else Color.Unspecified
                             )
                         }
                     }
+                  }
                 }
             }
         }
+    }
+
+    deleting?.let { task ->
+        ConfirmDeleteTaskDialog(
+            task = task,
+            space = space,
+            onConfirm = {
+                scope.launch {
+                    try {
+                        TaskStore.delete(task)
+                    } catch (e: Exception) {
+                        toggleError = EventStore.userFacingMessage(e)
+                    }
+                }
+            },
+            onDismiss = { deleting = null }
+        )
     }
 
     if (toggleError != null) {
@@ -364,6 +421,39 @@ private fun TaskList(
             title = { Text("Couldn’t update") },
             text = { Text(toggleError!!) }
         )
+    }
+}
+
+/** Swipe right to left for a red Delete; letting go past it asks first, never deletes by itself. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToDeleteRow(enabled: Boolean, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onDelete()
+            false // The row stays; the dialog decides.
+        }
+    )
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xFFE53935)).padding(end = 24.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = Color.White)
+            }
+        },
+        modifier = Modifier.semantics {
+            customActions = listOf(CustomAccessibilityAction("Delete") { onDelete(); true })
+        }
+    ) {
+        Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 

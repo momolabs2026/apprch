@@ -22,7 +22,14 @@ struct TaskVisualView: View {
         case .fillGoal:
             FillGoalView(done: trigger.todayCount, target: trigger.dailyTarget ?? 8, accent: trigger.accent)
         case .whoDidIt:
-            WhoDidItView(events: events, names: names, myUid: myUid, accent: trigger.accent)
+            if PlusRules.isAvailable(.personSplit, userHasPlus: PlusStore.shared.isPlus) || trigger.templateViewKind == .whoDidIt {
+                WhoDidItView(events: events, names: names, myUid: myUid, accent: trigger.accent)
+            } else {
+                Label("Who-does-what stats are part of Apprch Plus", systemImage: "lock.fill")
+                    .font(ApprchFont.footnote())
+                    .foregroundStyle(ApprchTheme.inkSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .statusCard:
             StatusCardView(trigger: trigger, events: events, names: names, myUid: myUid)
         case .heatmap:

@@ -17,12 +17,23 @@ data class Task(
     val lastLoggedAt: Date? = null,
     val lastLoggedByUid: String? = null,
     val eventCount: Int = 0,
-    val accentColorHex: String? = null
+    val accentColorHex: String? = null,
+    /** Counted goals: how many a day. Null for regular tasks. */
+    val dailyTarget: Int? = null,
+    /** Counted goals: the day countToday belongs to, "yyyy-MM-dd" local time. */
+    val countDay: String? = null,
+    val countToday: Int = 0
 ) {
     val visualization: String get() = if (visualizationType == "counter") "counter" else "log"
 
+    val isCounted: Boolean get() = dailyTarget != null
+
+    /** Logs today for a counted goal (0 once the day rolls over). */
+    val todayCount: Int get() = if (countDay == dayKey()) countToday else 0
+
     val isCompletedToday: Boolean
-        get() = lastLoggedAt?.let { isSameDay(it, Date()) } == true
+        get() = dailyTarget?.let { todayCount >= maxOf(1, it) }
+            ?: (lastLoggedAt?.let { isSameDay(it, Date()) } == true)
 
     val accent: Color get() = colorFromHex(accentColorHex ?: TaskAccent.fallbackHex)
 
@@ -75,6 +86,15 @@ fun isSameDay(a: Date, b: Date): Boolean {
     val calB = Calendar.getInstance().apply { time = b }
     return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
         calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
+}
+
+/** Same format as iOS (Trigger.dayKey), so both apps agree on the counted-goal day. */
+fun dayKey(date: Date = Date()): String {
+    val cal = Calendar.getInstance().apply { time = date }
+    return String.format(
+        java.util.Locale.US, "%04d-%02d-%02d",
+        cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
+    )
 }
 
 fun startOfDay(date: Date = Date()): Date {

@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import com.apprch.app.ui.auth.PasswordTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -194,10 +195,10 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     }
                 ) { Text("Reset password") }
                 PasswordStep.Current -> {
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = currentPassword,
                         onValueChange = { currentPassword = it },
-                        label = { Text("Current password") },
+                        label = "Current password",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -227,10 +228,10 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     }) { Text("Cancel") }
                 }
                 PasswordStep.New -> {
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = newPassword,
                         onValueChange = { newPassword = it },
-                        label = { Text("New password (6+ characters)") },
+                        label = "New password (6+ characters)",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -262,6 +263,18 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     "Congrats — your password is updated.",
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+
+            run {
+                val isPlus by com.apprch.app.plus.PlusStore.isPlus.collectAsState()
+                var showPlus by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { showPlus = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.apprch.app.R.string.plus_profile_row) +
+                            if (isPlus) " · " + androidx.compose.ui.res.stringResource(com.apprch.app.R.string.plus_profile_active) else ""
+                    )
+                }
+                if (showPlus) com.apprch.app.plus.PaywallDialog { showPlus = false }
             }
 
             Text("Appearance", style = MaterialTheme.typography.titleSmall)

@@ -16,7 +16,14 @@ struct TriggerDetailView: View {
     @State private var historyError: String?
     @State private var clearedTag: ClearedTagPrompt?
     @State private var clearError: String?
-    @State private var confirmingDelete = false
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var ownerUid: String?
+
+    /// Solo: always. Groups: the owner or the task's creator (any member in older groups).
+    private var canDelete: Bool {
+        let solo = spaces.first { $0.id == trigger.groupId }?.solo ?? true
+        return TaskDeletePermission.canDelete(trigger, solo: solo, ownerUid: ownerUid)
+    }
     @State private var renamingTag: String?
     @State private var renameText = ""
     @State private var renameError: String?
@@ -24,6 +31,8 @@ struct TriggerDetailView: View {
     @State private var instantTarget: InstantLogTarget?
     @State private var instantTags: Set<String> = []
     @State private var viewError: String?
+    @State private var paywallReason: PlusFeature?
+    @ObservedObject private var plus = PlusStore.shared
     @State private var counting = false
     @StateObject private var nfc = NFCTagController()
     @Environment(\.dismiss) private var dismiss
@@ -75,7 +84,9 @@ struct TriggerDetailView: View {
 
                 Picker(selection: viewBinding) {
                     ForEach(TaskViewKind.allCases) { kind in
-                        Label(kind.title, systemImage: kind.systemImage).tag(kind)
+                        let locked = !plus.isPlus && !PlusRules.isViewFree(kind, templateDefault: trigger.templateViewKind)
+                        Label(locked ? "\(kind.title) · Plus" : kind.title,
+                              systemImage: locked ? "lock.fill" : kind.systemImage).tag(kind)
                     }
                 } label: {
                     Text("Show as")
@@ -91,8 +102,29 @@ struct TriggerDetailView: View {
                     Text(historyError)
                         .foregroundStyle(.red)
                 } else {
-                    ContributionGraphView(events: events, accent: trigger.accent)
+                    ContributionGraphView(events: events, accent: trigger.accent,
+                                          weeks: PlusRules.historyWeeks(userHasPlus: plus.isPlus))
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    HStack {
+                        if !PlusRules.isAvailable(.fullHistory, userHasPlus: plus.isPlus) {
+                            Button("Full history") { paywallReason = .fullHistory }
+                                .font(.footnote)
+                        }
+                        Spacer()
+                        if PlusRules.isAvailable(.csvExport, userHasPlus: plus.isPlus) {
+                            ShareLink(item: HistoryExport.csv(task: trigger, events: events, names: userNames),
+                                      preview: SharePreview("\(trigger.name) history.csv")) {
+                                Label("Export CSV", systemImage: "square.and.arrow.up")
+                            }
+                            .font(.footnote)
+                        } else {
+                            Button { paywallReason = .csvExport } label: {
+                                Label("Export CSV", systemImage: "lock.fill")
+                            }
+                            .font(.footnote)
+                        }
+                    }
+                    .buttonStyle(.borderless)
                     if trigger.visualization == .counter {
                         HStack {
                             Text("Total")
@@ -222,21 +254,10 @@ struct TriggerDetailView: View {
                 }
             }
 
-            if trigger.id != nil {
+            if trigger.id != nil, canDelete {
                 Section {
                     Button(role: .destructive) {
-                        confirmingDelete = true
-                    } label: {
-                        Label("Delete task", systemImage: "trash")
-                    }
-                    .disabled(deleting)
-                    // Attached to the button so the popover points at it, not the top of the screen.
-                    .confirmationDialog(
-                        "Delete “\(trigger.name)”?",
-                        isPresented: $confirmingDelete,
-                        titleVisibility: .visible
-                    ) {
-                        Button("Delete task", role: .destructive) {
+                        deleteRequest = .deleteTask(trigger, spaces: spaces) {
                             guard let taskId = trigger.id else { return }
                             deleting = true
                             Task {
@@ -244,14 +265,17 @@ struct TriggerDetailView: View {
                                 deleting = false
                             }
                         }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("This removes the task and its history for everyone in the group. Stickers linked to it keep the link until you remove the tag.")
+                    } label: {
+                        Label("Delete task", systemImage: "trash")
                     }
+                    .disabled(deleting)
+
                 }
             }
         }
         .tagLinkConflictAlert(nfc, taskName: trigger.name)
+        .confirmDialog($deleteRequest)
+        .task(id: trigger.groupId) { ownerUid = await TaskDeletePermission.ownerUid(groupId: trigger.groupId) }
         .alert("Rename tag", isPresented: Binding(
             get: { renamingTag != nil },
             set: { if !$0 { renamingTag = nil } }
@@ -282,6 +306,9 @@ struct TriggerDetailView: View {
             Text(renameError ?? "")
         }
         .navigationTitle("")
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -369,6 +396,10 @@ struct TriggerDetailView: View {
             get: { trigger.viewKind },
             set: { kind in
                 guard let id = trigger.id else { return }
+                if !plus.isPlus && !PlusRules.isViewFree(kind, templateDefault: trigger.templateViewKind) {
+                    paywallReason = kind == .whoDidIt ? .personSplit : .moreViews
+                    return
+                }
                 trigger.defaultView = kind.rawValue
                 Task {
                     do {
@@ -389,6 +420,7 @@ struct TriggerDetailView: View {
         do {
             if up {
                 let result = try await EventStore.log(triggerId: id, groupId: trigger.groupId, countUp: true)
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: true)
             } else {
                 try await EventStore.undoOne(triggerId: id, groupId: trigger.groupId)

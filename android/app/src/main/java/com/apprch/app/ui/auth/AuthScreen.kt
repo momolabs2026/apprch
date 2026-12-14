@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.apprch.app.data.GroupStore
 import com.google.firebase.auth.FirebaseAuth
@@ -131,13 +130,10 @@ private fun SignInScreen(
         )
         Spacer(Modifier.height(12.dp))
 
-        OutlinedTextField(
+        PasswordTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            label = "Password",
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))

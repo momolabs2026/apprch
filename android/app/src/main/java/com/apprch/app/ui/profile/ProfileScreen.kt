@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import com.apprch.app.ui.auth.PasswordTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -194,10 +195,10 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     }
                 ) { Text("Reset password") }
                 PasswordStep.Current -> {
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = currentPassword,
                         onValueChange = { currentPassword = it },
-                        label = { Text("Current password") },
+                        label = "Current password",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -227,10 +228,10 @@ fun ProfileScreen(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     }) { Text("Cancel") }
                 }
                 PasswordStep.New -> {
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = newPassword,
                         onValueChange = { newPassword = it },
-                        label = { Text("New password (6+ characters)") },
+                        label = "New password (6+ characters)",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(

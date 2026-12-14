@@ -66,7 +66,7 @@ struct ProfileView: View {
                             passwordStep = .current
                         }
                     case .current:
-                        SecureField("Current password", text: $currentPassword)
+                        PasswordField(title: "Current password", text: $currentPassword, contentType: .password)
                         Button("Continue") {
                             Task { await confirmCurrentPassword() }
                         }
@@ -76,7 +76,7 @@ struct ProfileView: View {
                         }
                         .font(.footnote)
                     case .new:
-                        SecureField("New password (6+ characters)", text: $newPassword)
+                        PasswordField(title: "New password (6+ characters)", text: $newPassword, contentType: .newPassword)
                         Button("Save new password") {
                             Task { await saveNewPassword() }
                         }

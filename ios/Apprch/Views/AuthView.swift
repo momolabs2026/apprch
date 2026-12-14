@@ -110,9 +110,19 @@ struct AuthView: View {
                 }
 
             if mode != .reset {
-                WelcomeField(title: "Password", text: $password, isSecure: true, isFocused: focus == .password)
-                    .focused($focus, equals: .password)
-                    .textContentType(mode == .signUp ? .newPassword : .password)
+                WelcomeField(
+                    title: "Password",
+                    text: $password,
+                    isSecure: true,
+                    isFocused: focus == .password,
+                    secureFocus: Binding(
+                        get: { focus == .password },
+                        set: { wants in
+                            if wants { focus = .password } else if focus == .password { focus = nil }
+                        }
+                    ),
+                    contentType: mode == .signUp ? .newPassword : .password
+                )
                     .submitLabel(.go)
                     .onSubmit(submit)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -257,11 +267,22 @@ private struct WelcomeField: View {
     @Binding var text: String
     var isSecure = false
     let isFocused: Bool
+    /// For the password: the screen's focus, since the field swaps between hidden and shown.
+    var secureFocus: Binding<Bool>? = nil
+    var contentType: UITextContentType = .password
 
     var body: some View {
         Group {
             if isSecure {
-                SecureField(title, text: $text, prompt: prompt)
+                PasswordField(
+                    title: title,
+                    text: $text,
+                    prompt: prompt,
+                    contentType: contentType,
+                    iconColor: .white.opacity(0.85),
+                    isFocused: secureFocus
+                )
+                .padding(.trailing, -12)
             } else {
                 TextField(title, text: $text, prompt: prompt)
             }

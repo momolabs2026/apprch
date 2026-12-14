@@ -70,6 +70,10 @@ struct HomeWidget: Codable, Identifiable, Equatable {
     let taskId: String
     let spaceId: String
     let style: HomeWidgetStyle
+    /// Small, Medium or Large. Missing on layouts saved before sizes existed, which show as Medium.
+    var size: WidgetSize? = nil
+
+    var resolvedSize: WidgetSize { size ?? .medium }
 }
 
 /// Home's layout, saved on this device per signed-in person. No backend.
@@ -114,6 +118,8 @@ struct HomeDashboardView: View {
     @State private var members: [String: [SpaceMember]] = [:]
     @State private var hasLoaded = false
     @State private var showingAdd = false
+    @State private var showingGallery = false
+    @State private var dragging: HomeWidget?
     @State private var widgetPaywall: PlusFeature?
     @AppStorage(Streaks.showKey) private var showStreaks = true
     /// True until the first load decides whether to add the starter widgets.
@@ -138,11 +144,8 @@ struct HomeDashboardView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visible.isEmpty {
                 emptyState
-            } else if isEditing {
-                // A List only while editing, for the delete badges and drag handles.
-                list
             } else {
-                feed
+                playground
             }
         }
         .task(id: spaces.map(\.id)) {
@@ -185,6 +188,217 @@ struct HomeDashboardView: View {
         }
         .sheet(item: $widgetPaywall) { reason in
             PaywallView(reason: reason)
+        }
+        .sheet(isPresented: $showingGallery) {
+            WidgetSizeGallery()
+        }
+    }
+
+    // MARK: Playground
+
+    /// The dot-grid page: widgets in a 2-column grid that lines up with the dots.
+    private var playground: some View {
+        GeometryReader { geo in
+            let metrics = PlaygroundMetrics(containerWidth: geo.size.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: metrics.step) {
+                    if isEditing {
+                        editBar
+                    }
+                    ForEach(PlaygroundRow.pack(visible)) { row in
+                        switch row {
+                        case .pair(let first, let second):
+                            HStack(spacing: metrics.step) {
+                                tile(first, metrics: metrics)
+                                if let second {
+                                    tile(second, metrics: metrics)
+                                } else {
+                                    Color.clear.frame(width: metrics.column, height: metrics.column)
+                                }
+                            }
+                        case .full(let widget):
+                            tile(widget, metrics: metrics)
+                        }
+                    }
+                    if !isEditing {
+                        addButton
+                    }
+                }
+                .padding(.horizontal, metrics.inset)
+                .padding(.vertical, metrics.step)
+                .background(alignment: .topLeading) {
+                    // Dots scroll with the cards so the cards stay on the grid.
+                    DotGridBackground(step: metrics.step, originX: metrics.inset, originY: metrics.step)
+                        .padding(.bottom, -600)
+                }
+                .animation(.smooth(duration: 0.3), value: visible)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .refreshable { await load() }
+        }
+        .background(DotGridBackgroundPaper().ignoresSafeArea(edges: .bottom))
+    }
+
+    private var editBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                showingAdd = true
+            } label: {
+                Label("Add widget", systemImage: "plus")
+            }
+            Spacer()
+            Button {
+                showingGallery = true
+            } label: {
+                Label("Preview all sizes", systemImage: "square.grid.2x2")
+            }
+        }
+        .font(ApprchFont.subhead(.semibold))
+        .foregroundStyle(ApprchTheme.accent)
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func tile(_ widget: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+        let frame = metrics.size(for: widget.resolvedSize)
+        Group {
+            if widget.style == .summary {
+                sizedSummary(widget, frame: frame)
+            } else if let task = tasks[widget.taskId] {
+                sizedCard(widget, task: task, frame: frame)
+            }
+        }
+        .frame(width: frame.width, height: frame.height)
+        .overlay(alignment: .topLeading) {
+            if isEditing {
+                Button {
+                    widgets.removeAll { $0.id == widget.id }
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 24))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .red)
+                }
+                .buttonStyle(.plain)
+                .offset(x: -8, y: -8)
+                .accessibilityLabel("Remove widget")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isEditing {
+                sizePicker(widget)
+                    .padding(.bottom, 8)
+            }
+        }
+        .opacity(dragging?.id == widget.id ? 0.4 : 1)
+        .contextMenu {
+            ForEach(WidgetSize.allCases) { size in
+                Button {
+                    resize(widget, to: size)
+                } label: {
+                    Label(size.title, systemImage: widget.resolvedSize == size ? "checkmark" : "square")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                widgets.removeAll { $0.id == widget.id }
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
+        }
+        .draggable(widget.id.uuidString) {
+            Text(widget.style == .summary ? "Today" : (tasks[widget.taskId]?.name ?? "Widget"))
+                .font(ApprchFont.subhead(.semibold))
+                .padding(10)
+                .background(ApprchTheme.surface, in: Capsule())
+                .onAppear { dragging = widget }
+        }
+        .dropDestination(for: String.self) { items, _ in
+            dragging = nil
+            guard let raw = items.first, let id = UUID(uuidString: raw), id != widget.id,
+                  let from = widgets.firstIndex(where: { $0.id == id }) else { return false }
+            var reordered = widgets
+            let moved = reordered.remove(at: from)
+            let to = reordered.firstIndex(where: { $0.id == widget.id }) ?? reordered.count
+            reordered.insert(moved, at: to)
+            widgets = reordered
+            return true
+        }
+    }
+
+    private func sizePicker(_ widget: HomeWidget) -> some View {
+        HStack(spacing: 2) {
+            ForEach(WidgetSize.allCases) { size in
+                Button {
+                    resize(widget, to: size)
+                } label: {
+                    Text(size.letter)
+                        .font(ApprchFont.caption(.semibold))
+                        .frame(width: 28, height: 24)
+                        .foregroundStyle(widget.resolvedSize == size ? .white : ApprchTheme.ink)
+                        .background(widget.resolvedSize == size ? ApprchTheme.accent : .clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(size.title)
+                .accessibilityAddTraits(widget.resolvedSize == size ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    private func resize(_ widget: HomeWidget, to size: WidgetSize) {
+        guard let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
+        widgets[index].size = size
+    }
+
+    private func sizedSummary(_ widget: HomeWidget, frame: CGSize) -> some View {
+        let everything = widget.spaceId == TodayCard.allSpaces
+        let spaceTasks = tasks.values.filter { everything || $0.groupId == widget.spaceId }
+        let spaceEvents = spaceTasks.flatMap { events[$0.id ?? ""] ?? [] }
+        let spaceName = spaces.first(where: { $0.id == widget.spaceId })?.title
+        return SizedTodaySummary(
+            size: widget.resolvedSize,
+            frame: frame,
+            title: everything ? "Today" : "Today · \(spaceName ?? "")",
+            spaceId: widget.spaceId,
+            tasks: Array(spaceTasks),
+            streak: TaskDays(events: spaceEvents).streak()
+        )
+    }
+
+    private func sizedCard(_ widget: HomeWidget, task: Trigger, frame: CGSize) -> some View {
+        let space = spaces.first(where: { $0.id == widget.spaceId })
+        let kind: TaskViewKind
+        switch widget.style {
+        case .today: kind = .statusCard
+        case .lastDone: kind = .whoDidIt
+        default: kind = widget.style.viewKind ?? .heatmap
+        }
+        let names = Dictionary(
+            (members[widget.spaceId] ?? []).map { ($0.id, $0.firstName) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return PlaygroundCard(size: widget.resolvedSize, frame: frame, icon: task.icon, title: task.name, subtitle: space?.title) {
+            SizedTaskVisual(
+                kind: kind,
+                size: widget.resolvedSize,
+                trigger: task,
+                events: events[widget.taskId] ?? [],
+                names: names,
+                myUid: uid,
+                onAdd: task.isCounted ? { countUp(task) } : nil
+            )
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func countUp(_ task: Trigger) {
+        guard let id = task.id else { return }
+        Task {
+            if let result = try? await EventStore.log(triggerId: id, groupId: task.groupId, countUp: true), result == .logged {
+                CelebrationChime.shared.play()
+            }
+            await load()
         }
     }
 

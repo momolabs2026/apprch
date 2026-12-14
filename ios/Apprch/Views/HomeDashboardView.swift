@@ -266,7 +266,34 @@ struct HomeDashboardView: View {
         if option.style == .summary {
             sizedSummary(widget, frame: frame)
         } else if let task = tasks[base.taskId] {
-            sizedCard(widget, task: task, frame: frame)
+            if (events[base.taskId] ?? []).isEmpty, let kind = option.style.viewKind {
+                // No history yet: show what it will look like with sample data, labelled as such.
+                let sample = PreviewSample.make(
+                    kind: kind, name: task.name, icon: task.icon,
+                    accentHex: task.accentColorHex ?? "#3D74D9",
+                    intervalDays: task.intervalDays ?? TaskSchedule.defaultIntervalDays,
+                    toleranceDays: task.toleranceDays ?? 0,
+                    dailyTarget: task.dailyTarget ?? 8,
+                    // A fixed moment, so every render draws the same sample (no layout churn).
+                    now: Calendar.current.dateInterval(of: .hour, for: Date())?.start ?? Date()
+                )
+                PlaygroundCard(size: option.size, frame: frame, icon: task.icon, title: task.name,
+                               subtitle: spaces.first { $0.id == base.spaceId }?.title) {
+                    SizedTaskVisual(kind: kind, size: option.size, trigger: sample.trigger,
+                                    events: sample.events, names: sample.names, myUid: PreviewSample.me)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Text("Sample")
+                        .font(ApprchFont.caption(.semibold))
+                        .foregroundStyle(ApprchTheme.inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(10)
+                }
+            } else {
+                sizedCard(widget, task: task, frame: frame)
+            }
         }
     }
 

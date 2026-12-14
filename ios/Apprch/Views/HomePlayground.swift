@@ -632,7 +632,7 @@ struct MiniHeatmap: View {
             let columns = max(weeks, Int((geo.size.width + gap) / (cell + gap)))
             VStack(alignment: .leading, spacing: 0) {
                 if caption {
-                    Text("\(count(weeks: columns)) times in \(columns) weeks")
+                    Text(count(weeks: columns) == 1 ? "Once in \(columns) weeks" : "\(count(weeks: columns)) times in \(columns) weeks")
                         .font(ApprchFont.caption(.semibold))
                         .foregroundStyle(ApprchTheme.inkSecondary)
                         .lineLimit(1)
@@ -836,4 +836,229 @@ struct WidgetSizeGallery: View {
 struct DotGridBackgroundPaper: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View { DotGridBackground.paper(scheme) }
+}
+
+// MARK: iOS-style editing
+
+extension WidgetSize {
+    /// The glyph in the long-press menu's size row; filled for the current size.
+    func symbol(selected: Bool) -> String {
+        switch self {
+        case .small: return selected ? "square.fill" : "square"
+        case .medium: return selected ? "rectangle.fill" : "rectangle"
+        case .large: return selected ? "square.grid.2x2.fill" : "square.grid.2x2"
+        }
+    }
+}
+
+/// One page of the widget gallery: a view type at a size.
+struct WidgetOption: Hashable, Identifiable {
+    let style: HomeWidgetStyle
+    let size: WidgetSize
+
+    var id: String { "\(style.rawValue).\(size.rawValue)" }
+
+    var name: String {
+        style == .summary ? "Today" : style.title
+    }
+
+    var description: String {
+        style == .summary ? "How many tasks are done today, with the streak" : style.subtitle
+    }
+
+    static let summaryOptions = WidgetSize.allCases.map { WidgetOption(style: .summary, size: $0) }
+
+    /// Every view that makes sense for this task, each in all three sizes.
+    /// Fill goal only for counted tasks; Who did it only in a group.
+    static func options(for task: Trigger, isSolo: Bool) -> [WidgetOption] {
+        let kinds: [HomeWidgetStyle] = [.freshness, .weekStrip, .fillGoal, .whoDidIt, .statusCard, .heatmap].filter { style in
+            switch style {
+            case .fillGoal: return task.isCounted
+            case .whoDidIt: return !isSolo
+            default: return true
+            }
+        }
+        // The task's own view first, like an app's main widget.
+        let own = HomeWidgetStyle.allCases.first { $0.viewKind == TaskViewKind.resolve(task.defaultView) }
+        let ordered = kinds.sorted { lhs, _ in lhs == own }
+        return ordered.flatMap { style in WidgetSize.allCases.map { WidgetOption(style: style, size: $0) } }
+    }
+}
+
+/// Swipe through a task's widgets, each drawn live at its true size, then add one.
+struct WidgetGalleryPages: View {
+    let title: String
+    let options: [WidgetOption]
+    let initial: WidgetOption?
+    let actionTitle: String
+    let render: (WidgetOption, PlaygroundMetrics) -> AnyView
+    let onPick: (WidgetOption) -> Void
+
+    @State private var selection: String = ""
+
+    var body: some View {
+        GeometryReader { geo in
+            let metrics = PlaygroundMetrics(containerWidth: geo.size.width, inset: 28)
+            let current = options.first { $0.id == selection } ?? options.first
+            VStack(spacing: 0) {
+                Text(title)
+                    .font(ApprchFont.headline())
+                    .foregroundStyle(ApprchTheme.ink)
+                    .padding(.top, 8)
+                TabView(selection: $selection) {
+                    ForEach(options) { option in
+                        VStack {
+                            Spacer(minLength: 0)
+                            render(option, metrics)
+                                .allowsHitTesting(false)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .tag(option.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+                .frame(height: metrics.size(for: .large).height + 90)
+
+                if let current {
+                    VStack(spacing: 4) {
+                        Text("\(current.name) · \(current.size.title)")
+                            .font(ApprchFont.headline())
+                            .foregroundStyle(ApprchTheme.ink)
+                        Text(current.description)
+                            .font(ApprchFont.subhead())
+                            .foregroundStyle(ApprchTheme.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 12)
+                    .animation(nil, value: selection)
+                }
+                Spacer(minLength: 12)
+                Button {
+                    if let current { onPick(current) }
+                } label: {
+                    Label(actionTitle, systemImage: actionTitle == "Save" ? "checkmark" : "plus.circle.fill")
+                        .font(ApprchFont.body(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(ApprchTheme.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+            }
+            .background(DotGridBackground(step: metrics.step, originX: metrics.inset).ignoresSafeArea())
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if selection.isEmpty { selection = (initial ?? options.first)?.id ?? "" }
+        }
+    }
+}
+
+/// The gallery in its own sheet, for Edit Widget.
+struct WidgetGallerySheet: View {
+    let title: String
+    let options: [WidgetOption]
+    let initial: WidgetOption?
+    let actionTitle: String
+    let render: (WidgetOption, PlaygroundMetrics) -> AnyView
+    let onPick: (WidgetOption) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            WidgetGalleryPages(title: title, options: options, initial: initial, actionTitle: actionTitle, render: render) { option in
+                onPick(option)
+                dismiss()
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// The gentle wobble of Edit Home. Still when Reduce Motion is on.
+struct Jiggle: ViewModifier {
+    let on: Bool
+    let seed: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tilt = false
+
+    func body(content: Content) -> some View {
+        let active = on && !reduceMotion
+        let angle = 1.1 + Double(abs(seed) % 4) * 0.12
+        content
+            .rotationEffect(.degrees(active ? (tilt ? angle : -angle) : 0))
+            .onAppear {
+                guard active else { return }
+                // Each widget starts at its own moment, so they don't move in lockstep.
+                let delay = Double(abs(seed) % 7) * 0.02
+                withAnimation(.easeInOut(duration: 0.14).repeatForever(autoreverses: true).delay(delay)) {
+                    tilt = true
+                }
+            }
+    }
+}
+
+/// The corner handle in Edit Home: drag it out or in and the widget snaps Small → Medium → Large.
+struct ResizeHandle: View {
+    let size: WidgetSize
+    let metrics: PlaygroundMetrics
+    let onSnap: (WidgetSize) -> Void
+
+    @State private var start: WidgetSize?
+    @State private var snaps = 0
+
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(ApprchTheme.ink)
+            .frame(width: 28, height: 28)
+            .background(.regularMaterial, in: Circle())
+            .overlay(Circle().strokeBorder(.black.opacity(0.06)))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { value in
+                        let base = start ?? size
+                        if start == nil { start = size }
+                        let frame = metrics.size(for: base)
+                        let width = frame.width + value.translation.width
+                        let height = frame.height + value.translation.height
+                        let target = Self.snap(width: width, height: height, metrics: metrics)
+                        if target != size {
+                            snaps += 1
+                            onSnap(target)
+                        }
+                    }
+                    .onEnded { _ in start = nil }
+            )
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: snaps)
+            .accessibilityLabel("Resize")
+            .accessibilityValue(size.title)
+            .accessibilityAdjustableAction { direction in
+                let all = WidgetSize.allCases
+                guard let index = all.firstIndex(of: size) else { return }
+                switch direction {
+                case .increment: if index < all.count - 1 { onSnap(all[index + 1]) }
+                case .decrement: if index > 0 { onSnap(all[index - 1]) }
+                @unknown default: break
+                }
+            }
+    }
+
+    /// Narrow → Small; wide but short → Medium; wide and tall → Large.
+    static func snap(width: CGFloat, height: CGFloat, metrics: PlaygroundMetrics) -> WidgetSize {
+        if width < metrics.column + (metrics.width - metrics.column) / 2 { return .small }
+        if height < metrics.column + (metrics.column + metrics.step) / 2 { return .medium }
+        return .large
+    }
 }

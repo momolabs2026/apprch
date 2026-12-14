@@ -95,24 +95,14 @@ struct HomeView: View {
             .safeAreaBar(edge: .top, alignment: .leading, spacing: 0) {
                 header
                     .padding(.bottom, 14)
-                    .background { headerBackdrop }
+                    // On Home the header floats straight on the dot page, no band.
+                    .background { headerLayer }
             }
             // One floating bar at the bottom: you, Solo/Groups, and +. Content scrolls under it.
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 bottomBar
             }
-            .background {
-                ZStack(alignment: .top) {
-                    ApprchTheme.paper
-                    LinearGradient(
-                        colors: [ApprchTheme.accent.opacity(0.14), ApprchTheme.accent.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 320)
-                }
-                .ignoresSafeArea()
-            }
+            .background { pageBackground }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingAddGroup) {
                 AddGroupSheet()
@@ -340,6 +330,33 @@ struct HomeView: View {
 
     /// Frosted, tinted backdrop: strong at the top so the title keeps its contrast over blue
     /// cards, fading out at the bottom so there is no hard edge.
+    /// Home is one dot-grid page; the other tabs keep the paper with a soft blue wash.
+    @ViewBuilder private var pageBackground: some View {
+        if section == .home {
+            GeometryReader { geo in
+                let metrics = PlaygroundMetrics(containerWidth: geo.size.width)
+                DotGridBackground(step: metrics.step, originX: metrics.inset)
+            }
+            .ignoresSafeArea()
+        } else {
+            ZStack(alignment: .top) {
+                ApprchTheme.paper
+                LinearGradient(
+                    colors: [ApprchTheme.accent.opacity(0.14), ApprchTheme.accent.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 320)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// On Home the header floats straight on the dot page, with no band behind it.
+    @ViewBuilder private var headerLayer: some View {
+        if section != .home { headerBackdrop }
+    }
+
     private var headerBackdrop: some View {
         let tint = Color(light: 0xE6EDF7, dark: 0x131924)
         return ZStack {

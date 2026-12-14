@@ -119,7 +119,8 @@ struct HomeDashboardView: View {
     @State private var hasLoaded = false
     @State private var showingAdd = false
     @State private var showingGallery = false
-    @State private var dragging: HomeWidget?
+    @State private var dragging: UUID?
+    @State private var editingWidget: HomeWidget?
     @State private var widgetPaywall: PlusFeature?
     @AppStorage(Streaks.showKey) private var showStreaks = true
     /// True until the first load decides whether to add the starter widgets.
@@ -172,7 +173,9 @@ struct HomeDashboardView: View {
             hasWidgets = !visible.isEmpty
         }
         .sheet(isPresented: $showingAdd) {
-            AddWidgetSheet(spaces: spaces, tasks: Array(tasks.values)) { widget in
+            AddWidgetSheet(spaces: spaces, tasks: Array(tasks.values), render: { option, base, metrics in
+                AnyView(preview(option, base: base, metrics: metrics))
+            }) { widget in
                 let taskWidgets = widgets.filter { $0.style != .summary }.count
                 if widget.style != .summary
                     && !PlusRules.canAddTaskWidget(currentTaskWidgets: taskWidgets, userHasPlus: PlusStore.shared.isPlus) {
@@ -196,7 +199,7 @@ struct HomeDashboardView: View {
 
     // MARK: Playground
 
-    /// The dot-grid page: widgets in a 2-column grid that lines up with the dots.
+    /// Widgets in a 2-column grid on the dot page. Long-press for the menu; Edit Home makes them jiggle.
     private var playground: some View {
         GeometryReader { geo in
             let metrics = PlaygroundMetrics(containerWidth: geo.size.width)
@@ -226,17 +229,45 @@ struct HomeDashboardView: View {
                 }
                 .padding(.horizontal, metrics.inset)
                 .padding(.vertical, metrics.step)
-                .background(alignment: .topLeading) {
-                    // Dots scroll with the cards so the cards stay on the grid.
-                    DotGridBackground(step: metrics.step, originX: metrics.inset, originY: metrics.step)
-                        .padding(.bottom, -600)
-                }
                 .animation(.smooth(duration: 0.3), value: visible)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .refreshable { await load() }
         }
-        .background(DotGridBackgroundPaper().ignoresSafeArea(edges: .bottom))
+        .sheet(item: $editingWidget) { widget in
+            if let task = tasks[widget.taskId], widget.style != .summary {
+                WidgetGallerySheet(
+                    title: "\(task.icon) \(task.name)",
+                    options: WidgetOption.options(for: task, isSolo: spaces.first { $0.id == widget.spaceId }?.solo ?? true),
+                    initial: WidgetOption(style: widget.style, size: widget.resolvedSize),
+                    actionTitle: "Save",
+                    render: { option, metrics in AnyView(preview(option, base: widget, metrics: metrics)) }
+                ) { option in
+                    update(widget) { $0 = HomeWidget(id: $0.id, taskId: $0.taskId, spaceId: $0.spaceId, style: option.style, size: option.size) }
+                }
+            } else {
+                WidgetGallerySheet(
+                    title: "Today",
+                    options: WidgetOption.summaryOptions,
+                    initial: WidgetOption(style: .summary, size: widget.resolvedSize),
+                    actionTitle: "Save",
+                    render: { option, metrics in AnyView(preview(option, base: widget, metrics: metrics)) }
+                ) { option in
+                    update(widget) { $0.size = option.size }
+                }
+            }
+        }
+    }
+
+    /// One widget drawn for a gallery page, at its true size.
+    @ViewBuilder func preview(_ option: WidgetOption, base: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+        let widget = HomeWidget(taskId: base.taskId, spaceId: base.spaceId, style: option.style, size: option.size)
+        let frame = metrics.size(for: option.size)
+        if option.style == .summary {
+            sizedSummary(widget, frame: frame)
+        } else if let task = tasks[base.taskId] {
+            sizedCard(widget, task: task, frame: frame)
+        }
     }
 
     private var editBar: some View {
@@ -244,23 +275,27 @@ struct HomeDashboardView: View {
             Button {
                 showingAdd = true
             } label: {
-                Label("Add widget", systemImage: "plus")
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .bold))
+                    .frame(width: 40, height: 40)
+                    .background(.regularMaterial, in: Circle())
             }
+            .accessibilityLabel("Add widget")
             Spacer()
             Button {
                 showingGallery = true
             } label: {
                 Label("Preview all sizes", systemImage: "square.grid.2x2")
+                    .font(ApprchFont.subhead(.semibold))
             }
         }
-        .font(ApprchFont.subhead(.semibold))
         .foregroundStyle(ApprchTheme.accent)
         .buttonStyle(.plain)
     }
 
     @ViewBuilder private func tile(_ widget: HomeWidget, metrics: PlaygroundMetrics) -> some View {
         let frame = metrics.size(for: widget.resolvedSize)
-        Group {
+        let content = Group {
             if widget.style == .summary {
                 sizedSummary(widget, frame: frame)
             } else if let task = tasks[widget.taskId] {
@@ -268,87 +303,104 @@ struct HomeDashboardView: View {
             }
         }
         .frame(width: frame.width, height: frame.height)
-        .overlay(alignment: .topLeading) {
-            if isEditing {
-                Button {
-                    widgets.removeAll { $0.id == widget.id }
-                } label: {
-                    Image(systemName: "minus.circle.fill")
-                        .font(.system(size: 24))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .red)
+        .allowsHitTesting(!isEditing)
+
+        if isEditing {
+            content
+                .modifier(Jiggle(on: true, seed: widget.id.hashValue))
+                .overlay(alignment: .topLeading) {
+                    Button {
+                        withAnimation(.smooth) { widgets.removeAll { $0.id == widget.id } }
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 13, weight: .heavy))
+                            .foregroundStyle(ApprchTheme.ink)
+                            .frame(width: 26, height: 26)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(.black.opacity(0.06)))
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: -9, y: -9)
+                    .accessibilityLabel("Remove widget")
                 }
-                .buttonStyle(.plain)
-                .offset(x: -8, y: -8)
-                .accessibilityLabel("Remove widget")
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if isEditing {
-                sizePicker(widget)
-                    .padding(.bottom, 8)
-            }
-        }
-        .opacity(dragging?.id == widget.id ? 0.4 : 1)
-        .contextMenu {
-            ForEach(WidgetSize.allCases) { size in
-                Button {
-                    resize(widget, to: size)
-                } label: {
-                    Label(size.title, systemImage: widget.resolvedSize == size ? "checkmark" : "square")
+                .overlay(alignment: .bottomTrailing) {
+                    ResizeHandle(size: widget.resolvedSize, metrics: metrics) { size in
+                        resize(widget, to: size)
+                    }
+                    .offset(x: 6, y: 6)
                 }
-            }
-            Divider()
-            Button(role: .destructive) {
-                widgets.removeAll { $0.id == widget.id }
-            } label: {
-                Label("Remove", systemImage: "trash")
-            }
-        }
-        .draggable(widget.id.uuidString) {
-            Text(widget.style == .summary ? "Today" : (tasks[widget.taskId]?.name ?? "Widget"))
-                .font(ApprchFont.subhead(.semibold))
-                .padding(10)
-                .background(ApprchTheme.surface, in: Capsule())
-                .onAppear { dragging = widget }
-        }
-        .dropDestination(for: String.self) { items, _ in
-            dragging = nil
-            guard let raw = items.first, let id = UUID(uuidString: raw), id != widget.id,
-                  let from = widgets.firstIndex(where: { $0.id == id }) else { return false }
-            var reordered = widgets
-            let moved = reordered.remove(at: from)
-            let to = reordered.firstIndex(where: { $0.id == widget.id }) ?? reordered.count
-            reordered.insert(moved, at: to)
-            widgets = reordered
-            return true
+                .opacity(dragging == widget.id ? 0.35 : 1)
+                .draggable(widget.id.uuidString) {
+                    content
+                        .frame(width: frame.width * 0.6, height: frame.height * 0.6)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .onAppear { dragging = widget.id }
+                }
+                .dropDestination(for: String.self) { _, _ in
+                    dragging = nil
+                    return true
+                } isTargeted: { targeted in
+                    // Neighbours make room as the dragged widget passes over them.
+                    guard targeted, let moving = dragging, moving != widget.id,
+                          let from = widgets.firstIndex(where: { $0.id == moving }),
+                          let to = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
+                    withAnimation(.smooth(duration: 0.25)) {
+                        let item = widgets.remove(at: from)
+                        widgets.insert(item, at: to)
+                    }
+                }
+        } else {
+            content
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .contextMenu {
+                    ControlGroup {
+                        ForEach(WidgetSize.allCases) { size in
+                            Button {
+                                resize(widget, to: size)
+                            } label: {
+                                Label(size.title, systemImage: size.symbol(selected: widget.resolvedSize == size))
+                            }
+                        }
+                    }
+                    .controlGroupStyle(.compactMenu)
+                    Button {
+                        afterMenuCloses { editingWidget = widget }
+                    } label: {
+                        Label("Edit Widget", systemImage: "info.circle")
+                    }
+                    Button {
+                        afterMenuCloses { withAnimation { isEditing = true } }
+                    } label: {
+                        Label("Edit Home", systemImage: "apps.iphone")
+                    }
+                    Button(role: .destructive) {
+                        withAnimation(.smooth) { widgets.removeAll { $0.id == widget.id } }
+                    } label: {
+                        Label("Remove Widget", systemImage: "minus.circle")
+                    }
+                }
         }
     }
 
-    private func sizePicker(_ widget: HomeWidget) -> some View {
-        HStack(spacing: 2) {
-            ForEach(WidgetSize.allCases) { size in
-                Button {
-                    resize(widget, to: size)
-                } label: {
-                    Text(size.letter)
-                        .font(ApprchFont.caption(.semibold))
-                        .frame(width: 28, height: 24)
-                        .foregroundStyle(widget.resolvedSize == size ? .white : ApprchTheme.ink)
-                        .background(widget.resolvedSize == size ? ApprchTheme.accent : .clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(size.title)
-                .accessibilityAddTraits(widget.resolvedSize == size ? .isSelected : [])
-            }
+    /// Changes that swap out the pressed widget wait until the menu has finished closing,
+    /// or the menu's dismissal swallows them.
+    private func afterMenuCloses(_ action: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            action()
         }
-        .padding(3)
-        .background(.ultraThinMaterial, in: Capsule())
     }
 
     private func resize(_ widget: HomeWidget, to size: WidgetSize) {
+        update(widget) { $0.size = size }
+    }
+
+    private func update(_ widget: HomeWidget, _ change: (inout HomeWidget) -> Void) {
         guard let index = widgets.firstIndex(where: { $0.id == widget.id }) else { return }
-        widgets[index].size = size
+        var copy = widgets[index]
+        change(&copy)
+        guard copy != widgets[index] else { return }
+        withAnimation(.smooth(duration: 0.3)) { widgets[index] = copy }
     }
 
     private func sizedSummary(_ widget: HomeWidget, frame: CGSize) -> some View {
@@ -664,10 +716,11 @@ struct HomeDashboardView: View {
     }
 }
 
-/// Pick a task (grouped by space), then how to show it.
+/// Pick a task (grouped by space), then swipe through its widgets like iOS's widget gallery.
 private struct AddWidgetSheet: View {
     let spaces: [Space]
     let tasks: [Trigger]
+    let render: (WidgetOption, HomeWidget, PlaygroundMetrics) -> AnyView
     let onAdd: (HomeWidget) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -676,32 +729,18 @@ private struct AddWidgetSheet: View {
         NavigationStack {
             List {
                 Section("Everything") {
-                    Button {
-                        onAdd(HomeWidget(taskId: "", spaceId: TodayCard.allSpaces, style: .summary))
-                        dismiss()
-                    } label: {
-                        Label("Today summary for all tasks", systemImage: HomeWidgetStyle.summary.systemImage)
-                            .font(ApprchFont.body())
-                    }
+                    summaryLink(spaceId: TodayCard.allSpaces, title: "Today · all tasks")
                 }
                 ForEach(spaces) { space in
                     let spaceTasks = tasks.filter { $0.groupId == space.id }.sorted { $0.name < $1.name }
                     Section(space.title) {
-                        Button {
-                            onAdd(HomeWidget(taskId: "", spaceId: space.id, style: .summary))
-                            dismiss()
-                        } label: {
-                            Label("Today summary for \(space.title)", systemImage: HomeWidgetStyle.summary.systemImage)
-                                .font(ApprchFont.body())
-                        }
-                        if !spaceTasks.isEmpty {
-                            ForEach(spaceTasks) { task in
-                                NavigationLink {
-                                    stylePicker(task: task, space: space)
-                                } label: {
-                                    Text("\(task.icon)  \(task.name)")
-                                        .font(ApprchFont.body())
-                                }
+                        summaryLink(spaceId: space.id, title: "Today · \(space.title)")
+                        ForEach(spaceTasks) { task in
+                            NavigationLink {
+                                gallery(task: task, space: space)
+                            } label: {
+                                Text("\(task.icon)  \(task.name)")
+                                    .font(ApprchFont.body())
                             }
                         }
                     }
@@ -721,35 +760,38 @@ private struct AddWidgetSheet: View {
         }
     }
 
-    private func stylePicker(task: Trigger, space: Space) -> some View {
-        List {
-            Section("\(task.icon) \(task.name) · \(space.title)") {
-                ForEach(HomeWidgetStyle.allCases.filter { $0 != .summary }) { style in
-                    Button {
-                        if let id = task.id {
-                            onAdd(HomeWidget(taskId: id, spaceId: space.id, style: style))
-                        }
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: style.systemImage)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(ApprchTheme.accent)
-                                .frame(width: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(style.title)
-                                    .font(ApprchFont.body(.semibold))
-                                    .foregroundStyle(ApprchTheme.ink)
-                                Text(style.subtitle)
-                                    .font(ApprchFont.footnote())
-                                    .foregroundStyle(ApprchTheme.inkSecondary)
-                            }
-                        }
-                    }
-                }
+    private func summaryLink(spaceId: String, title: String) -> some View {
+        NavigationLink {
+            let base = HomeWidget(taskId: "", spaceId: spaceId, style: .summary)
+            WidgetGalleryPages(
+                title: title,
+                options: WidgetOption.summaryOptions,
+                initial: nil,
+                actionTitle: "Add Widget",
+                render: { option, metrics in render(option, base, metrics) }
+            ) { option in
+                onAdd(HomeWidget(taskId: "", spaceId: spaceId, style: .summary, size: option.size))
+                dismiss()
             }
+        } label: {
+            Label(title, systemImage: HomeWidgetStyle.summary.systemImage)
+                .font(ApprchFont.body())
         }
-        .navigationTitle("Show it as")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func gallery(task: Trigger, space: Space) -> some View {
+        let base = HomeWidget(taskId: task.id ?? "", spaceId: space.id, style: .heatmap)
+        return WidgetGalleryPages(
+            title: "\(task.icon) \(task.name)",
+            options: WidgetOption.options(for: task, isSolo: space.solo),
+            initial: nil,
+            actionTitle: "Add Widget",
+            render: { option, metrics in render(option, base, metrics) }
+        ) { option in
+            if let id = task.id {
+                onAdd(HomeWidget(taskId: id, spaceId: space.id, style: option.style, size: option.size))
+            }
+            dismiss()
+        }
     }
 }

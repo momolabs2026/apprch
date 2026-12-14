@@ -121,6 +121,7 @@ struct HomeDashboardView: View {
     @State private var showingGallery = false
     @State private var dragging: UUID?
     @State private var liveResize: LiveResize?
+    @State private var menuFor: UUID?
 
     private struct LiveResize: Equatable {
         let id: UUID
@@ -239,6 +240,9 @@ struct HomeDashboardView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .refreshable { await load() }
+            // A resize drag owns the finger; the page holds still under it.
+            .scrollDisabled(liveResize != nil)
+            .sensoryFeedback(.impact(weight: .light), trigger: isEditing) { _, new in new }
         }
         .sheet(item: $editingWidget) { widget in
             if let task = tasks[widget.taskId], widget.style != .summary {
@@ -336,6 +340,21 @@ struct HomeDashboardView: View {
         if isEditing {
             content
                 .modifier(Jiggle(on: true, seed: widget.id.hashValue))
+                .overlay {
+                    // Tap a wiggling widget for its sizes and options.
+                    Color.clear
+                        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .onTapGesture { menuFor = saved.id }
+                        .popover(isPresented: Binding(
+                            get: { menuFor == saved.id },
+                            set: { if !$0 { menuFor = nil } }
+                        )) {
+                            widgetMenu(saved)
+                        }
+                        .accessibilityElement()
+                        .accessibilityLabel("Widget options")
+                        .accessibilityAddTraits(.isButton)
+                }
                 .overlay(alignment: .topLeading) {
                     Button {
                         withAnimation(.smooth) { widgets.removeAll { $0.id == widget.id } }
@@ -392,35 +411,68 @@ struct HomeDashboardView: View {
                 }
         } else {
             content
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .contextMenu {
-                    ControlGroup {
-                        ForEach(WidgetSize.allCases) { size in
-                            Button {
-                                resize(widget, to: size)
-                            } label: {
-                                Label(size.title, systemImage: size.symbol(selected: widget.resolvedSize == size))
-                            }
-                        }
-                    }
-                    .controlGroupStyle(.compactMenu)
-                    Button {
-                        afterMenuCloses { editingWidget = widget }
-                    } label: {
-                        Label("Edit Widget", systemImage: "info.circle")
-                    }
-                    Button {
-                        afterMenuCloses { withAnimation { isEditing = true } }
-                    } label: {
-                        Label("Edit Home", systemImage: "apps.iphone")
-                    }
-                    Button(role: .destructive) {
-                        withAnimation(.smooth) { widgets.removeAll { $0.id == widget.id } }
-                    } label: {
-                        Label("Remove Widget", systemImage: "minus.circle")
-                    }
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                // Like iOS: hold any widget and Home starts wiggling, corners ready to drag.
+                .onLongPressGesture(minimumDuration: 0.4) {
+                    withAnimation(.smooth) { isEditing = true }
                 }
+                .accessibilityAction(named: "Edit Home") { withAnimation { isEditing = true } }
         }
+    }
+
+    /// Tapping a wiggling widget: its sizes, Edit Widget and Remove.
+    private func widgetMenu(_ widget: HomeWidget) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach(WidgetSize.allCases) { size in
+                    let selected = widget.resolvedSize == size
+                    Button {
+                        resize(widget, to: size)
+                        menuFor = nil
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: size.symbol(selected: selected))
+                                .font(.system(size: 20, weight: .medium))
+                            Text(size.title).font(ApprchFont.caption(.semibold))
+                        }
+                        .foregroundStyle(selected ? ApprchTheme.accent : ApprchTheme.ink)
+                        .frame(width: 72, height: 58)
+                        .background(selected ? ApprchTheme.accent.opacity(0.12) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(10)
+            Divider()
+            Button {
+                menuFor = nil
+                afterMenuCloses { editingWidget = widget }
+            } label: {
+                Label("Edit Widget", systemImage: "info.circle")
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(ApprchTheme.ink)
+            Divider()
+            Button(role: .destructive) {
+                menuFor = nil
+                withAnimation(.smooth) { widgets.removeAll { $0.id == widget.id } }
+            } label: {
+                Label("Remove Widget", systemImage: "minus.circle")
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.red)
+        }
+        .font(ApprchFont.body())
+        .frame(width: 252)
+        .presentationCompactAdaptation(.popover)
     }
 
     /// Changes that swap out the pressed widget wait until the menu has finished closing,

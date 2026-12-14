@@ -165,24 +165,13 @@ struct HomeView: View {
             .navigationDestination(item: $openTaskId) { taskId in
                 TaskScreen(taskId: taskId, spaces: spaces)
             }
-            .alert(
-                "This sticker’s task is gone",
-                isPresented: Binding(
-                    get: { authVM.orphanTagTaskId != nil },
-                    set: { if !$0 { authVM.orphanTagTaskId = nil } }
-                ),
-                presenting: authVM.orphanTagTaskId
-            ) { taskId in
-                Button("Make a new task") {
-                    authVM.orphanTagTaskId = nil
-                    // The sticker already carries this ID, so the new task takes it: no rescan.
-                    TagDrafts.remember(taskId, tagId: nil)
-                    openDraft(taskId)
-                }
-                .keyboardShortcut(.defaultAction)
-                Button("Not now", role: .cancel) { authVM.orphanTagTaskId = nil }
-            } message: { _ in
-                Text("The task it logged was deleted. Make a new task for this sticker? You won’t need to scan it again.\n\nTo use it for a task you already have, open that task and tap Link another tag.")
+            .onChange(of: authVM.orphanTagTaskId, initial: true) { _, taskId in
+                // Its task was deleted on purpose, so the sticker is simply free again: go straight
+                // to a new task. The sticker already carries this ID, so the new task takes it.
+                guard let taskId else { return }
+                authVM.orphanTagTaskId = nil
+                TagDrafts.remember(taskId, tagId: nil)
+                openDraftAfterScan(taskId)
             }
             .onChange(of: authVM.tagDraftId, initial: true) { _, taskId in
                 guard let taskId else { return }
@@ -207,10 +196,10 @@ struct HomeView: View {
         .tint(ApprchTheme.accent)
         .environment(\.celebrateNFC, celebrate)
         .environment(\.nfcSuccess, nfcSuccess)
-        .overlay(alignment: .bottom) {
-            // Sits just above the tab bar.
+        .overlay(alignment: .top) {
+            // Drops in from the top, where you hold the phone to a tag, clear of Create task and the tab bar.
             LogUndoToast()
-                .padding(.bottom, 84)
+                .padding(.top, 4)
         }
         .alert(
             "Couldn’t undo",
@@ -263,9 +252,8 @@ struct HomeView: View {
             linkEmptyTo: URL(string: AppLinks.tagURL(triggerId: newTaskId)),
             onEmpty: {
                 TagDrafts.remember(newTaskId, tagId: nfc.lastTagId)
-                celebrate(NFCSuccess(message: "Tag linked. Let’s make it a task!", inline: true) {
-                    openDraft(newTaskId)
-                })
+                // Nothing to celebrate yet: straight to “What are you tracking?”.
+                openDraftAfterScan(newTaskId)
             }
         )
     }
@@ -276,9 +264,15 @@ struct HomeView: View {
     }
 
     private func reopenDraft(_ taskId: String) {
-        celebrate(NFCSuccess(message: "This tag is linked. Let’s finish the task!", inline: true) {
+        openDraftAfterScan(taskId)
+    }
+
+    /// Waits for Apple's scan card to slide away, or the form's sheet can't open over it.
+    private func openDraftAfterScan(_ taskId: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
             openDraft(taskId)
-        })
+        }
     }
 
     private var spaceForScan: Space? {
@@ -951,9 +945,11 @@ private struct EmptyTasksView: View {
                 linkEmptyTo: URL(string: AppLinks.tagURL(triggerId: newTaskId)),
                 onEmpty: {
                     TagDrafts.remember(newTaskId, tagId: nfc.lastTagId)
-                    celebrateNFC(NFCSuccess(message: "Tag linked. Let’s make it a task!", inline: true) {
+                    // Nothing to celebrate yet: straight to “What are you tracking?”.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(700))
                         onCreateLinked(newTaskId)
-                    })
+                    }
                 }
             )
     }
@@ -1237,6 +1233,9 @@ private struct GroupSection: View {
     @State private var showingInvite = false
     @State private var showingRename = false
     @State private var openTaskId: String?
+    @State private var ownerUid: String?
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var deleteError: String?
 
     var body: some View {
         // A day counts toward a task's streak if anyone in the group logged it.
@@ -1282,9 +1281,13 @@ private struct GroupSection: View {
                             isToggling: togglingId == trigger.id,
                             onToggle: { Task { await toggleToday(trigger) } }
                         )
+                        .swipeToDelete(enabled: TaskDeletePermission.canDelete(trigger, solo: false, ownerUid: ownerUid)) {
+                            deleteRequest = .deleteTask(trigger, spaces: spaces, error: $deleteError)
+                        }
                     }
                 }
                 .background(ApprchTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             } else if hasLoaded {
                 Text("No shared tasks yet.")
                     .font(ApprchFont.subhead())
@@ -1297,6 +1300,9 @@ private struct GroupSection: View {
         }
         .onAppear(perform: startListening)
         .onDisappear(perform: stopListening)
+        .confirmDialog($deleteRequest)
+        .deleteErrorAlert($deleteError)
+        .task(id: space.id) { ownerUid = await TaskDeletePermission.ownerUid(groupId: space.id) }
         .sheet(isPresented: $showingCreate) {
             CreateTriggerView(
                 groupId: space.id,

@@ -16,7 +16,14 @@ struct TriggerDetailView: View {
     @State private var historyError: String?
     @State private var clearedTag: ClearedTagPrompt?
     @State private var clearError: String?
-    @State private var confirmingDelete = false
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var ownerUid: String?
+
+    /// Solo: always. Groups: the owner or the task's creator (any member in older groups).
+    private var canDelete: Bool {
+        let solo = spaces.first { $0.id == trigger.groupId }?.solo ?? true
+        return TaskDeletePermission.canDelete(trigger, solo: solo, ownerUid: ownerUid)
+    }
     @State private var renamingTag: String?
     @State private var renameText = ""
     @State private var renameError: String?
@@ -247,21 +254,10 @@ struct TriggerDetailView: View {
                 }
             }
 
-            if trigger.id != nil {
+            if trigger.id != nil, canDelete {
                 Section {
                     Button(role: .destructive) {
-                        confirmingDelete = true
-                    } label: {
-                        Label("Delete task", systemImage: "trash")
-                    }
-                    .disabled(deleting)
-                    // Attached to the button so the popover points at it, not the top of the screen.
-                    .confirmationDialog(
-                        "Delete “\(trigger.name)”?",
-                        isPresented: $confirmingDelete,
-                        titleVisibility: .visible
-                    ) {
-                        Button("Delete task", role: .destructive) {
+                        deleteRequest = .deleteTask(trigger, spaces: spaces) {
                             guard let taskId = trigger.id else { return }
                             deleting = true
                             Task {
@@ -269,14 +265,17 @@ struct TriggerDetailView: View {
                                 deleting = false
                             }
                         }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("This removes the task and its history for everyone in the group. Stickers linked to it keep the link until you remove the tag.")
+                    } label: {
+                        Label("Delete task", systemImage: "trash")
                     }
+                    .disabled(deleting)
+
                 }
             }
         }
         .tagLinkConflictAlert(nfc, taskName: trigger.name)
+        .confirmDialog($deleteRequest)
+        .task(id: trigger.groupId) { ownerUid = await TaskDeletePermission.ownerUid(groupId: trigger.groupId) }
         .alert("Rename tag", isPresented: Binding(
             get: { renamingTag != nil },
             set: { if !$0 { renamingTag = nil } }

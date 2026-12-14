@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// After a log, "Logged Bell · Undo" sits above the tab bar for 5 seconds.
+/// After a log, "Logged Bell · Undo" drops in at the top for 5 seconds. Swipe it up to dismiss.
 @MainActor
 @Observable
 final class LogUndoCenter {
@@ -61,6 +61,8 @@ final class LogUndoCenter {
 
 struct LogUndoToast: View {
     @State private var center = LogUndoCenter.shared
+    @State private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let item = center.current {
@@ -86,7 +88,19 @@ struct LogUndoToast: View {
             .padding(.trailing, 8)
             .background(Color.black.opacity(0.85), in: Capsule())
             .padding(.horizontal, 16)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .offset(y: min(0, drag))
+            .gesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { drag = $0.translation.height }
+                    .onEnded { value in
+                        if value.translation.height < -20 || value.predictedEndTranslation.height < -60 {
+                            center.dismiss()
+                        }
+                        withAnimation(.snappy) { drag = 0 }
+                    }
+            )
+            .accessibilityAction(named: "Dismiss") { center.dismiss() }
+            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .id(item.id)
         }
     }

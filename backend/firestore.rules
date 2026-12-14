@@ -116,7 +116,15 @@ service cloud.firestore {
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['groupId'])
           || isMemberOf(request.resource.data.groupId)
         );
-      allow delete: if isMemberOf(resource.data.groupId);
+      // The group's owner or the task's creator; any member in older groups with no owner saved.
+      allow delete: if isMemberOf(resource.data.groupId) && canDeleteTask(resource.data);
+    }
+
+    function canDeleteTask(task) {
+      let owner = get(/databases/$(database)/documents/groups/$(task.groupId)).data.get('ownerUid', null);
+      return owner == null
+        || owner == request.auth.uid
+        || task.get('createdByUid', null) == request.auth.uid;
     }
 
     // A second log of the same task within 5 seconds is a double tap, not a new log.

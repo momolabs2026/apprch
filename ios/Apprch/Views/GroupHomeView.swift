@@ -14,6 +14,9 @@ struct GroupDashboard: View {
     var onReadTag: (() -> Void)? = nil
 
     @State private var members: [SpaceMember] = []
+    @State private var ownerUid: String?
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var deleteError: String?
 
     var body: some View {
         let stats = TaskDays(events: events)
@@ -45,9 +48,13 @@ struct GroupDashboard: View {
                             isToggling: togglingId == trigger.id,
                             onToggle: { onToggle(trigger) }
                         )
+                        .swipeToDelete(enabled: TaskDeletePermission.canDelete(trigger, solo: false, ownerUid: ownerUid)) {
+                            deleteRequest = .deleteTask(trigger, spaces: spaces, error: $deleteError)
+                        }
                     }
                 }
                 .background(ApprchTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
             }
             .padding(.horizontal, 16)
@@ -56,6 +63,9 @@ struct GroupDashboard: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .confirmDialog($deleteRequest)
+        .deleteErrorAlert($deleteError)
+        .task(id: space.id) { ownerUid = await TaskDeletePermission.ownerUid(groupId: space.id) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Create task floats just above the bottom bar, so it's always in reach.
             if let onCreate {

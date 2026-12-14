@@ -50,6 +50,9 @@ struct SoloDashboard: View {
     /// Opens the Create form. Shown as a Create task pill floating just above the bottom bar.
     var onCreate: (() -> Void)? = nil
 
+    @State private var deleteRequest: ConfirmRequest?
+    @State private var deleteError: String?
+
     var body: some View {
         let stats = TaskDays(events: events)
         let todo = triggers.filter { !$0.isCompletedToday }
@@ -73,6 +76,8 @@ struct SoloDashboard: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .confirmDialog($deleteRequest)
+        .deleteErrorAlert($deleteError)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Create task floats just above the bottom bar, so it's always in reach.
             if let onCreate {
@@ -108,9 +113,13 @@ struct SoloDashboard: View {
                     isToggling: togglingId == trigger.id,
                     onToggle: { onToggle(trigger) }
                 )
+                .swipeToDelete {
+                    deleteRequest = .deleteTask(trigger, spaces: spaces, error: $deleteError)
+                }
             }
         }
         .background(ApprchTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 

@@ -1026,80 +1026,58 @@ struct Jiggle: ViewModifier {
 
     func body(content: Content) -> some View {
         let active = on && !reduceMotion
-        let angle = 1.1 + Double(abs(seed) % 4) * 0.12
+        // A gentle wobble: under a degree, each widget a touch different.
+        let angle = 0.6 + Double(abs(seed) % 4) * 0.08
         content
             .rotationEffect(.degrees(active ? (tilt ? angle : -angle) : 0))
             .onAppear {
                 guard active else { return }
                 // Each widget starts at its own moment, so they don't move in lockstep.
-                let delay = Double(abs(seed) % 7) * 0.02
-                withAnimation(.easeInOut(duration: 0.14).repeatForever(autoreverses: true).delay(delay)) {
+                let delay = Double(abs(seed) % 9) * 0.03
+                withAnimation(.easeInOut(duration: 0.2).repeatForever(autoreverses: true).delay(delay)) {
                     tilt = true
                 }
             }
     }
 }
 
-/// Edit Home's resize corner, like iOS: a dark arc hugs the bottom-right corner. Drag it and an outline
-/// follows your finger, showing the size it will snap to; let go and the widget takes that size.
+/// Edit Home's resize corner, like iOS: a dark-gray arc hugs the bottom-right corner.
+/// Drag it and the widget itself snaps between Small, Medium and Large as you cross each size,
+/// with a tap of haptics per snap. Nothing follows the finger in between.
 struct ResizeHandle: View {
     let size: WidgetSize
     let metrics: PlaygroundMetrics
     var cornerRadius: CGFloat = 22
+    /// While dragging: the size to show now. The layout itself only changes on release.
+    var onLive: ((WidgetSize) -> Void)? = nil
+    var onRelease: (() -> Void)? = nil
     let onSnap: (WidgetSize) -> Void
 
-    @State private var translation: CGSize?
-    @State private var target: WidgetSize?
+    /// The size when the finger landed; the drag is measured from its corner.
+    @State private var startSize: WidgetSize?
+    @State private var snaps = 0
 
     var body: some View {
-        let base = metrics.size(for: size)
-        ZStack(alignment: .topLeading) {
-            if let translation {
-                let large = metrics.size(for: .large)
-                let width = min(max(base.width + translation.width, metrics.column * 0.85), metrics.width)
-                let height = min(max(base.height + translation.height, metrics.column * 0.85), large.height + metrics.step)
-                let snapped = metrics.size(for: target ?? size)
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(ApprchTheme.accent.opacity(0.08))
-                    .strokeBorder(ApprchTheme.accent, lineWidth: 2.5)
-                    .frame(width: snapped.width, height: snapped.height)
-                    .overlay {
-                        Text((target ?? size).title)
-                            .font(ApprchFont.subhead(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(ApprchTheme.accent, in: Capsule())
-                    }
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color(white: 0.25), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                    .frame(width: width, height: height)
-            }
-        }
-        .frame(width: base.width, height: base.height, alignment: .topLeading)
-        .allowsHitTesting(false)
-        .overlay(alignment: .bottomTrailing) { corner }
-        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: target)
-    }
-
-    private var corner: some View {
         CornerArc(radius: cornerRadius)
-            .stroke(Color(white: 0.22), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            .stroke(Color(white: 0.29), style: StrokeStyle(lineWidth: 5, lineCap: .round))
             .frame(width: 48, height: 48)
             .contentShape(Rectangle())
             .gesture(ImmediateDrag { change in
-                translation = change
-                let base = metrics.size(for: size)
-                let next = Self.snap(width: base.width + change.width, height: base.height + change.height, metrics: metrics)
-                if next != (target ?? size) { target = next }
-            } onEnd: { committed in
-                let final = target
-                withAnimation(.smooth(duration: 0.2)) {
-                    translation = nil
-                    target = nil
+                let base = startSize ?? size
+                if startSize == nil { startSize = size }
+                let frame = metrics.size(for: base)
+                let next = Self.snap(width: frame.width + change.width, height: frame.height + change.height,
+                                     current: size, metrics: metrics)
+                if next != size {
+                    snaps += 1
+                    if let onLive { onLive(next) } else { onSnap(next) }
                 }
-                if committed, let final, final != size { onSnap(final) }
+            } onEnd: { _ in
+                startSize = nil
+                onRelease?()
             })
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: snaps)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .accessibilityElement()
             .accessibilityLabel("Resize")
             .accessibilityValue(size.title)
@@ -1112,6 +1090,18 @@ struct ResizeHandle: View {
                 @unknown default: break
                 }
             }
+    }
+
+    /// Like `snap`, but a size only changes once the finger is clearly past the line,
+    /// so it doesn't flicker back and forth right at the edge.
+    static func snap(width: CGFloat, height: CGFloat, current: WidgetSize, metrics: PlaygroundMetrics) -> WidgetSize {
+        let margin = metrics.step
+        let wideLine = metrics.column + (metrics.width - metrics.column) / 2
+        let tallLine = metrics.column + (metrics.column + metrics.step) / 2
+        let wide = current == .small ? width > wideLine + margin : width > wideLine - margin
+        if !wide { return .small }
+        let tall = current == .large ? height > tallLine - margin : height > tallLine + margin
+        return tall ? .large : .medium
     }
 
     /// Narrow → Small; wide but short → Medium; wide and tall → Large.

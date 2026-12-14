@@ -120,6 +120,12 @@ struct HomeDashboardView: View {
     @State private var showingAdd = false
     @State private var showingGallery = false
     @State private var dragging: UUID?
+    @State private var liveResize: LiveResize?
+
+    private struct LiveResize: Equatable {
+        let id: UUID
+        let size: WidgetSize
+    }
     @State private var editingWidget: HomeWidget?
     @State private var widgetPaywall: PlusFeature?
     @AppStorage(Streaks.showKey) private var showStreaks = true
@@ -312,7 +318,10 @@ struct HomeDashboardView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func tile(_ widget: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+    @ViewBuilder private func tile(_ saved: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+        // Mid-resize the widget shows its new size in place; the rows re-pack on release,
+        // so the corner under your finger never disappears during the drag.
+        let widget = liveResize.flatMap { $0.id == saved.id ? { var copy = saved; copy.size = $0.size; return copy }($0) : nil } ?? saved
         let frame = metrics.size(for: widget.resolvedSize)
         let content = Group {
             if widget.style == .summary {
@@ -343,8 +352,22 @@ struct HomeDashboardView: View {
                     .accessibilityLabel("Remove widget")
                 }
                 .overlay {
-                    ResizeHandle(size: widget.resolvedSize, metrics: metrics) { size in
-                        resize(widget, to: size)
+                    ResizeHandle(
+                        size: widget.resolvedSize,
+                        metrics: metrics,
+                        onLive: { size in
+                            withAnimation(.spring(duration: 0.25, bounce: 0.15)) {
+                                liveResize = LiveResize(id: saved.id, size: size)
+                            }
+                        },
+                        onRelease: {
+                            if let live = liveResize, live.id == saved.id {
+                                resize(saved, to: live.size)
+                            }
+                            liveResize = nil
+                        }
+                    ) { size in
+                        resize(saved, to: size)
                     }
                 }
                 .opacity(dragging == widget.id ? 0.35 : 1)
@@ -543,7 +566,7 @@ struct HomeDashboardView: View {
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .overlay(
                     RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(ApprchTheme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        .strokeBorder(ApprchTheme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                 )
         }
         .buttonStyle(.plain)

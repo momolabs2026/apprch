@@ -47,7 +47,7 @@ struct SoloDashboard: View {
     let togglingId: String?
     let onToggle: (Trigger) -> Void
     var onReadTag: (() -> Void)?
-    /// Opens the Create form. Shown as the Create task button at the end of the list.
+    /// Opens the Create form. Shown as a Create task pill floating just above the bottom bar.
     var onCreate: (() -> Void)? = nil
 
     var body: some View {
@@ -66,10 +66,6 @@ struct SoloDashboard: View {
                     TapTagCard(action: onReadTag)
                 }
 
-                if let onCreate {
-                    CreateTaskButton(onCreate: onCreate, onReadTag: onReadTag)
-                        .padding(.top, 8)
-                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
@@ -77,6 +73,15 @@ struct SoloDashboard: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Create task floats just above the bottom bar, so it's always in reach.
+            if let onCreate {
+                CreateTaskButton(onCreate: onCreate, onReadTag: onReadTag, sticky: true)
+                    .padding(.horizontal, 40)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+            }
+        }
     }
 
     private func sectionTitle(_ title: String) -> some View {

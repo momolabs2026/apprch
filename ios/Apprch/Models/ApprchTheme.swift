@@ -229,6 +229,8 @@ struct ApprchFAB: View {
 struct CreateTaskButton: View {
     let onCreate: () -> Void
     var onReadTag: (() -> Void)? = nil
+    /// Floating just above the bottom bar: a pill instead of a card-width button.
+    var sticky = false
 
     var body: some View {
         if let onReadTag, NFCTagController.isAvailable {
@@ -249,7 +251,8 @@ struct CreateTaskButton: View {
             .font(ApprchFont.body(.semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(ApprchTheme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(ApprchTheme.accent, in: RoundedRectangle(cornerRadius: sticky ? 26 : 16, style: .continuous))
             .shadow(color: ApprchTheme.accent.opacity(0.25), radius: 10, y: 4)
+            .contentShape(Rectangle())
     }
 }

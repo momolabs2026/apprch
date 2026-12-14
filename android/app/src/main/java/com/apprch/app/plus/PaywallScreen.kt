@@ -101,10 +101,18 @@ fun PaywallDialog(reason: PlusFeature? = null, onDismiss: () -> Unit) {
                     Point(Icons.Filled.Favorite, R.string.plus_point_thanks)
                 }
                 Text(stringResource(R.string.plus_features_title), style = MaterialTheme.typography.titleMedium)
-                listOf(
-                    R.string.plus_feature_members, R.string.plus_feature_groups, R.string.plus_feature_views,
-                    R.string.plus_feature_history, R.string.plus_feature_widgets, R.string.plus_feature_split
-                ).forEach { Point(Icons.Filled.AddCircle, it) }
+                // Only what's actually behind Plus (PlusRules.plusFeatures).
+                PlusFeature.entries.filter(PlusRules::needsPlus).mapNotNull {
+                    when (it) {
+                        PlusFeature.MoreMembers -> R.string.plus_feature_members
+                        PlusFeature.MoreGroups -> R.string.plus_feature_groups
+                        PlusFeature.MoreViews -> R.string.plus_feature_views
+                        PlusFeature.FullHistory -> R.string.plus_feature_history
+                        PlusFeature.MoreWidgets -> R.string.plus_feature_widgets
+                        PlusFeature.PersonSplit -> R.string.plus_feature_split
+                        PlusFeature.CsvExport -> null
+                    }
+                }.forEach { Point(Icons.Filled.AddCircle, it) }
 
                 when {
                     isPlus -> Text(stringResource(R.string.plus_thanks), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)

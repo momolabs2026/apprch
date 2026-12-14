@@ -22,7 +22,7 @@ struct TaskVisualView: View {
         case .fillGoal:
             FillGoalView(done: trigger.todayCount, target: trigger.dailyTarget ?? 8, accent: trigger.accent)
         case .whoDidIt:
-            if PlusStore.shared.isPlus || trigger.templateViewKind == .whoDidIt {
+            if PlusRules.isAvailable(.personSplit, userHasPlus: PlusStore.shared.isPlus) || trigger.templateViewKind == .whoDidIt {
                 WhoDidItView(events: events, names: names, myUid: myUid, accent: trigger.accent)
             } else {
                 Label("Who-does-what stats are part of Apprch Plus", systemImage: "lock.fill")

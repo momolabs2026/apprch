@@ -99,12 +99,12 @@ struct TriggerDetailView: View {
                                           weeks: PlusRules.historyWeeks(userHasPlus: plus.isPlus))
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
                     HStack {
-                        if !plus.isPlus {
+                        if !PlusRules.isAvailable(.fullHistory, userHasPlus: plus.isPlus) {
                             Button("Full history") { paywallReason = .fullHistory }
                                 .font(.footnote)
                         }
                         Spacer()
-                        if plus.isPlus {
+                        if PlusRules.isAvailable(.csvExport, userHasPlus: plus.isPlus) {
                             ShareLink(item: HistoryExport.csv(task: trigger, events: events, names: userNames),
                                       preview: SharePreview("\(trigger.name) history.csv")) {
                                 Label("Export CSV", systemImage: "square.and.arrow.up")

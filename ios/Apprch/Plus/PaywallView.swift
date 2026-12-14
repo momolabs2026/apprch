@@ -109,7 +109,8 @@ struct PaywallView: View {
             Text(plusCopy("paywall.features.title"))
                 .font(ApprchFont.headline())
                 .foregroundStyle(ApprchTheme.ink)
-            ForEach(["members", "groups", "views", "history", "widgets", "split"], id: \.self) { key in
+            // Only what's actually behind Plus (PlusRules.plusFeatures).
+            ForEach(PlusFeature.allCases.filter(PlusRules.needsPlus).compactMap(\.featureKey), id: \.self) { key in
                 Label(plusCopy("paywall.feature.\(key)"), systemImage: "plus.circle.fill")
                     .font(ApprchFont.subhead())
                     .foregroundStyle(ApprchTheme.ink)
@@ -219,5 +220,19 @@ struct PlusBadge: View {
             .font(ApprchFont.caption(.semibold))
             .foregroundStyle(ApprchTheme.accent)
             .labelStyle(.titleAndIcon)
+    }
+}
+
+private extension PlusFeature {
+    /// Its line in PlusCopy.strings ("paywall.feature.<key>").
+    var featureKey: String? {
+        switch self {
+        case .moreMembers: return "members"
+        case .moreGroups: return "groups"
+        case .moreViews: return "views"
+        case .fullHistory, .csvExport: return self == .fullHistory ? "history" : nil
+        case .moreWidgets: return "widgets"
+        case .personSplit: return "split"
+        }
     }
 }

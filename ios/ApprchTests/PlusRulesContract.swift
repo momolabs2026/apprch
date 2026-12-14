@@ -1,6 +1,6 @@
 import Foundation
 
-/// What's free vs Apprch Plus.
+/// What's free vs Apprch Plus. Today only more members and more groups need Plus.
 /// Run: swiftc -parse-as-library -o /tmp/plus-rules-contract ios/Apprch/Models/TaskViews.swift ios/Apprch/Plus/PlusRules.swift ios/ApprchTests/PlusRulesContract.swift && /tmp/plus-rules-contract
 @main
 enum PlusRulesContract {
@@ -9,6 +9,8 @@ enum PlusRulesContract {
         func check(_ condition: Bool, _ message: String) {
             if !condition { failures.append(message) }
         }
+
+        check(PlusRules.plusFeatures == [.moreMembers, .moreGroups], "Only more members and more groups need Plus")
 
         // Members
         check(PlusRules.canAddMember(currentMembers: 1, groupHasPlus: false, userHasPlus: false), "A 2nd member is free")
@@ -21,29 +23,18 @@ enum PlusRulesContract {
         check(!PlusRules.canAddGroup(currentGroups: 1, userHasPlus: false), "A 2nd group needs Plus")
         check(PlusRules.canAddGroup(currentGroups: 3, userHasPlus: true), "Plus allows more groups")
 
-        // Views
-        check(PlusRules.isViewFree(.heatmap, templateDefault: .fillGoal), "The heatmap is always free")
-        check(PlusRules.isViewFree(.fillGoal, templateDefault: .fillGoal), "A task's own default view is free")
-        check(!PlusRules.isViewFree(.whoDidIt, templateDefault: .fillGoal), "Other views need Plus")
-        check(PlusRules.isViewFree(.heatmap, templateDefault: .heatmap), "Custom tasks keep the heatmap free")
-
-        // Widgets
-        check(PlusRules.canAddTaskWidget(currentTaskWidgets: 0, userHasPlus: false), "One task widget is free")
-        check(!PlusRules.canAddTaskWidget(currentTaskWidgets: 1, userHasPlus: false), "A 2nd task widget needs Plus")
-        check(PlusRules.canAddTaskWidget(currentTaskWidgets: 4, userHasPlus: true), "Plus allows more widgets")
-
-        // History
-        check(PlusRules.historyWeeks(userHasPlus: false) == 13, "Free history is about 90 days (13 weeks)")
-        check(PlusRules.historyWeeks(userHasPlus: true) == 53, "Plus shows the full year")
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        check(PlusRules.historyCutoff(userHasPlus: false, now: now) == now.addingTimeInterval(-90 * 86_400), "Free cutoff is 90 days back")
-        check(PlusRules.historyCutoff(userHasPlus: true, now: now) == nil, "Plus has no cutoff")
-
-        // Everything else
-        for feature in PlusFeature.allCases {
-            check(!PlusRules.isAvailable(feature, userHasPlus: false), "\(feature) should need Plus")
-            check(PlusRules.isAvailable(feature, userHasPlus: true), "\(feature) should be on with Plus")
+        // Everything else is free
+        for kind in TaskViewKind.allCases {
+            check(PlusRules.isViewFree(kind, templateDefault: .fillGoal), "\(kind) view is free")
         }
+        check(PlusRules.canAddTaskWidget(currentTaskWidgets: 5, userHasPlus: false), "Widgets are free")
+        check(PlusRules.historyWeeks(userHasPlus: false) == 53, "Full history is free")
+        check(PlusRules.historyCutoff(userHasPlus: false) == nil, "No history cutoff")
+        for feature in [PlusFeature.moreViews, .fullHistory, .csvExport, .moreWidgets, .personSplit] {
+            check(PlusRules.isAvailable(feature, userHasPlus: false), "\(feature) is free")
+        }
+        check(!PlusRules.isAvailable(.moreGroups, userHasPlus: false), "More groups needs Plus")
+        check(PlusRules.isAvailable(.moreGroups, userHasPlus: true), "Plus unlocks more groups")
 
         if failures.isEmpty {
             print("Plus rules contract passed")

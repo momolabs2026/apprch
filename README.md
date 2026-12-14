@@ -138,7 +138,7 @@ MIT
 
 ## Apprch Plus (RevenueCat)
 
-Logging stays free. Plus (entitlement `plus`) unlocks 3+ people per group, 2+ groups, every task view, full history + CSV export, more than one task widget, and who-does-what stats.
+Everything is free except group size: Plus (entitlement `plus`) unlocks 3+ people per group and 2+ groups. What needs Plus is listed in one place, `PlusRules.plusFeatures` (iOS) / `PlusRules.plusFeatures` (Android).
 
 - **Keys are never committed.** iOS: copy `ios/Apprch/Plus/RevenueCat.example.plist` to `RevenueCat.plist` (gitignored), fill in the public Apple SDK key, and add it to the Apprch target. Android: copy the lines from `android/local.properties.example` into `android/local.properties`. Without a key the apps run as free.
 - **Products:** `apprch_plus_monthly` ($3.99), `apprch_plus_yearly` ($29.99), optional `apprch_plus_lifetime`, with a 14-day free trial set up as an intro offer in App Store Connect / Play Console. Put them in RevenueCat's current offering, attached to the `plus` entitlement.

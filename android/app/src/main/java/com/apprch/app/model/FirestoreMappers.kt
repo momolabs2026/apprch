@@ -17,7 +17,10 @@ fun DocumentSnapshot.toTask(): Task? {
         lastLoggedAt = (getTimestamp("lastLoggedAt") ?: getTimestamp("lastTriggeredAt"))?.toDate(),
         lastLoggedByUid = getString("lastLoggedByUid") ?: getString("lastTriggeredByUid"),
         eventCount = getLong("eventCount")?.toInt() ?: 0,
-        accentColorHex = getString("accentColorHex")
+        accentColorHex = getString("accentColorHex"),
+        dailyTarget = getLong("dailyTarget")?.toInt(),
+        countDay = getString("countDay"),
+        countToday = getLong("countToday")?.toInt() ?: 0
     )
 }
 

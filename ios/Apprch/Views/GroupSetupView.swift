@@ -15,6 +15,7 @@ struct GroupSetupView: View {
     @State private var inviteCode = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     enum Mode { case choose, create, join }
 
@@ -36,6 +37,9 @@ struct GroupSetupView: View {
         } else {
             setup
                 .transition(.opacity)
+                .sheet(item: $paywallReason) { reason in
+                    PaywallView(reason: reason)
+                }
         }
     }
 
@@ -241,6 +245,7 @@ struct GroupSetupView: View {
             try await GroupStore.create(name: groupName.trimmingCharacters(in: .whitespacesAndNewlines), solo: false)
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isLoading = false
     }
@@ -254,6 +259,7 @@ struct GroupSetupView: View {
             try await GroupStore.join(inviteCode: inviteCode)
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isLoading = false
     }

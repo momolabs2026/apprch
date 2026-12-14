@@ -374,7 +374,8 @@ private struct HeatmapCard: View {
                 NavigationLink {
                     TriggerDetailView(trigger: chosen, spaces: spaces)
                 } label: {
-                    ContributionGraphView(events: stats.eventsByTask[taskId] ?? [], accent: chosen.accent)
+                    ContributionGraphView(events: stats.eventsByTask[taskId] ?? [], accent: chosen.accent,
+                                          weeks: PlusRules.historyWeeks(userHasPlus: PlusStore.shared.isPlus))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

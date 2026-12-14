@@ -20,6 +20,7 @@ struct InviteGroupView: View {
     @State private var isSearching = false
     @State private var addingId: String?
     @State private var searchError: String?
+    @State private var paywallReason: PlusFeature?
     @State private var searchTask: Task<Void, Never>?
 
     private var excludedIds: Set<String> {
@@ -61,6 +62,9 @@ struct InviteGroupView: View {
             scheduleSearch()
         }
         .onDisappear { searchTask?.cancel() }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func inviteBody(_ code: String) -> some View {
@@ -211,6 +215,7 @@ struct InviteGroupView: View {
             results.removeAll { $0.id == person.id }
         } catch {
             searchError = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         addingId = nil
     }

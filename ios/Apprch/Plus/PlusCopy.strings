@@ -1,0 +1,36 @@
+/*
+  Apprch Plus copy. Edit the text on the right of each "=" and keep the quotes and semicolons.
+  Keep it honest: "help fund", "we hope to make". No dates or promises.
+*/
+
+"paywall.title" = "Apprch is made by a tiny team";
+"paywall.point.free" = "Logging your tasks stays free, forever. No ads, and we never sell your data.";
+"paywall.point.servers" = "Plus pays for the servers and lets us keep building new features.";
+"paywall.point.figurines" = "It also helps fund something we’re excited about: little Apprch figurines with a tag inside, so a tap on your shelf logs a task. We hope to make them, and Plus is how we get there.";
+"paywall.point.thanks" = "Thank you for helping a small studio keep going.";
+
+"paywall.features.title" = "What Plus adds";
+"paywall.feature.members" = "More than 2 people in a group";
+"paywall.feature.groups" = "More than one group or household";
+"paywall.feature.views" = "Every view for every task";
+"paywall.feature.history" = "Your full history, plus CSV export";
+"paywall.feature.widgets" = "As many Home widgets as you like";
+"paywall.feature.split" = "Who-does-what stats for your group";
+
+"paywall.restore" = "Restore purchases";
+"paywall.terms" = "Terms";
+"paywall.privacy" = "Privacy";
+"paywall.cancelAnytime" = "Cancel anytime in Settings. Subscriptions renew until you cancel.";
+"paywall.notSetUp" = "Apprch Plus isn’t available in this build yet. Everything free keeps working.";
+"paywall.thanksPlus" = "You have Apprch Plus. Thank you!";
+
+"reason.moreMembers" = "Free groups hold 2 people. Plus lets more people join.";
+"reason.moreGroups" = "Free accounts have one group. Plus lets you make or join more.";
+"reason.moreViews" = "Each task’s own view and the heatmap are free. Plus unlocks the rest.";
+"reason.fullHistory" = "Free shows the last 90 days. Plus keeps your whole history.";
+"reason.csvExport" = "Exporting your history is part of Plus.";
+"reason.moreWidgets" = "One task widget is free. Plus lets you add as many as you like.";
+"reason.personSplit" = "Who-does-what stats are part of Plus.";
+
+"profile.row" = "Apprch Plus";
+"profile.row.active" = "Active";

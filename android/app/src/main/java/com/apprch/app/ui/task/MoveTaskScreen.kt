@@ -40,6 +40,8 @@ fun MoveTaskScreen(
     var newGroupName by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var paywall by remember { mutableStateOf<com.apprch.app.plus.PlusFeature?>(null) }
+    paywall?.let { com.apprch.app.plus.PaywallDialog(it) { paywall = null } }
     val destinations = spaces.filter { it.id != task.groupId }
 
     Scaffold(
@@ -72,6 +74,7 @@ fun MoveTaskScreen(
                                     onMoved(space.id)
                                 } catch (e: Exception) {
                                     error = GroupStore.userFacingMessage(e)
+                                    if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                                 }
                                 isSaving = false
                             }
@@ -98,6 +101,7 @@ fun MoveTaskScreen(
                                     onMoved(id)
                                 } catch (e: Exception) {
                                     error = GroupStore.userFacingMessage(e)
+                                    if (e is com.apprch.app.plus.PlusRequiredException) paywall = e.feature
                                 }
                                 isSaving = false
                             }

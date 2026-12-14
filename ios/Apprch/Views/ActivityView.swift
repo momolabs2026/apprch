@@ -153,6 +153,10 @@ struct ActivityView: View {
             }
         }
 
+        // Free shows the last 90 days; Plus keeps everything.
+        if let cutoff = PlusRules.historyCutoff(userHasPlus: PlusStore.shared.isPlus) {
+            collected.removeAll { $0.date < cutoff }
+        }
         items = Array(collected.sorted { $0.date > $1.date }.prefix(Self.feedLimit))
         hasLoaded = true
     }

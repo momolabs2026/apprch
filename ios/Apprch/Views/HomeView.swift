@@ -252,6 +252,8 @@ struct HomeView: View {
         let message = pending.count == 1
             ? "\(latest.title) logged"
             : "\(pending.count) tasks logged while you were away"
+        // Instant mode only gave a quiet banner, so this is where the chime and haptic land.
+        CelebrationChime.shared.play()
         celebrate(NFCSuccess(title: "Nice!", message: message) {})
         authVM.celebrateLog(groupId: latest.groupId)
     }
@@ -314,6 +316,7 @@ struct HomeView: View {
                 return
             }
             let result = try await EventStore.log(triggerId: triggerId, groupId: trigger.groupId)
+            if result == .logged { CelebrationChime.shared.play() }
             LogUndoCenter.shared.show(taskName: trigger.name, triggerId: triggerId, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             // The space's card shows it (confetti, ring filling). No full-screen overlay.
             await authVM.selectSpace(trigger.groupId)
@@ -722,10 +725,10 @@ private struct TriggerListView: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }
@@ -1057,6 +1060,7 @@ private struct AddGroupSheet: View {
     @State private var name = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1088,6 +1092,9 @@ private struct AddGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func create() async {
@@ -1098,6 +1105,7 @@ private struct AddGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }
@@ -1108,6 +1116,7 @@ private struct JoinGroupSheet: View {
     @State private var code = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     var body: some View {
         NavigationStack {
@@ -1135,6 +1144,9 @@ private struct JoinGroupSheet: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func join() async {
@@ -1145,6 +1157,7 @@ private struct JoinGroupSheet: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }
@@ -1351,9 +1364,10 @@ private struct GroupSection: View {
                 counted: trigger.isCounted
             )
             if let result {
+                if result == .logged { CelebrationChime.shared.play() }
                 LogUndoCenter.shared.show(taskName: trigger.name, triggerId: id, groupId: trigger.groupId, result: result, counted: trigger.isCounted)
             }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if result == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         } catch {
             toggleError = EventStore.userFacingMessage(for: error)
         }

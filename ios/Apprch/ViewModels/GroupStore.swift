@@ -8,6 +8,7 @@ enum GroupStore {
     static func create(name: String, solo: Bool) async throws {
         if !solo {
             _ = try await ensurePersonal()
+            try await checkRoomForAnotherGroup()
         }
         let resolved = solo ? name : try validatedName(name)
         _ = try await createSpace(name: resolved, solo: solo, makeActive: true)
@@ -91,6 +92,8 @@ enum GroupStore {
         guard let groupId = inviteSnap.data()?["groupId"] as? String else {
             throw GroupStoreError.invalidCode
         }
+        let alreadyIn = (try? await spaces())?.contains { $0.id == groupId } ?? false
+        if !alreadyIn { try await checkRoomForAnotherGroup() }
 
         let batch = db.batch()
         batch.updateData(
@@ -116,11 +119,22 @@ enum GroupStore {
         }
     }
 
-    /// Free groups hold this many members. Keep in sync with firestore.rules and the joinGroup function.
-    static let freeMemberLimit = 2
+    /// Free accounts can be in one group besides Solo (PlusRules). Creating or joining past that needs Plus.
+    static func checkRoomForAnotherGroup() async throws {
+        let groups = (try? await spaces())?.filter { !$0.solo }.count ?? 0
+        let userHasPlus = await PlusStore.shared.isPlus
+        if !PlusRules.canAddGroup(currentGroups: groups, userHasPlus: userHasPlus) {
+            throw GroupStoreError.needsPlus(.moreGroups)
+        }
+    }
 
-    static func isFull(members: [String], data: [String: Any]) -> Bool {
-        members.count >= freeMemberLimit && (data["plus"] as? Bool) != true
+    /// The Plus feature an error is about, so the screen can offer the paywall.
+    static func plusFeature(for error: Error) -> PlusFeature? {
+        switch error as? GroupStoreError {
+        case .groupFull: return .moreMembers
+        case .needsPlus(let feature): return feature
+        default: return nil
+        }
     }
 
     static func setActiveSpace(_ groupId: String) async throws {
@@ -224,7 +238,12 @@ enum GroupStore {
         if members.contains(uid) {
             throw GroupStoreError.alreadyMember
         }
-        if isFull(members: members, data: data) {
+        let userHasPlus = await PlusStore.shared.isPlus
+        if !PlusRules.canAddMember(
+            currentMembers: members.count,
+            groupHasPlus: (data["plus"] as? Bool) == true,
+            userHasPlus: userHasPlus
+        ) {
             throw GroupStoreError.groupFull
         }
         try await groupRef.updateData(["memberUids": FieldValue.arrayUnion([uid])])
@@ -353,6 +372,7 @@ enum GroupStore {
     static func createGroup(named name: String, movingTriggerId triggerId: String?) async throws -> String {
         let trimmed = try validatedName(name)
         _ = try await ensurePersonal()
+        try await checkRoomForAnotherGroup()
         let groupId = try await createSpace(name: trimmed, solo: false, makeActive: true)
         if let triggerId {
             try await moveTrigger(triggerId, toGroupId: groupId)
@@ -405,6 +425,8 @@ enum GroupStore {
             "name": name,
             "solo": solo,
             "memberUids": [uid],
+            // Read by the joinGroup function to check the owner's Plus.
+            "ownerUid": uid,
             "createdAt": FieldValue.serverTimestamp()
         ]
         if let inviteCode {
@@ -451,6 +473,7 @@ enum GroupStoreError: LocalizedError {
     case nameTooLong
     case alreadyMember
     case groupFull
+    case needsPlus(PlusFeature)
 
     var errorDescription: String? {
         switch self {
@@ -462,6 +485,7 @@ enum GroupStoreError: LocalizedError {
         case .nameTooLong: return "Group name is too long!"
         case .alreadyMember: return "They’re already in this group."
         case .groupFull: return "This group is full on the free plan."
+        case .needsPlus(let feature): return plusCopy("reason.\(feature.rawValue)")
         }
     }
 }

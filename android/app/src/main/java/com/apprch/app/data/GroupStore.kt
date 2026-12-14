@@ -1,5 +1,10 @@
 package com.apprch.app.data
 
+import com.apprch.app.plus.PlusFeature
+import com.apprch.app.plus.PlusRequiredException
+import com.apprch.app.plus.PlusRules
+import com.apprch.app.plus.PlusStore
+
 import com.apprch.app.model.Space
 import com.apprch.app.model.SpaceMember
 import com.google.firebase.auth.FirebaseAuth
@@ -29,7 +34,16 @@ object GroupStore {
         return fields
     }
 
+    /** Free accounts can be in one group besides Solo. */
+    private suspend fun checkRoomForAnotherGroup() {
+        val groups = runCatching { spaces().count { !it.solo } }.getOrDefault(0)
+        if (!PlusRules.canAddGroup(groups, PlusStore.isPlus.value)) {
+            throw PlusRequiredException(PlusFeature.MoreGroups, "Free accounts have one group. Plus lets you make or join more.")
+        }
+    }
+
     suspend fun create(name: String, solo: Boolean) {
+        if (!solo) checkRoomForAnotherGroup()
         if (!solo) ensurePersonal()
         createSpace(name = name, solo = solo, makeActive = true)
     }
@@ -72,6 +86,15 @@ object GroupStore {
         val invite = db.collection("inviteCodes").document(code).get().await()
         val groupId = invite.getString("groupId")
             ?: throw IllegalStateException("That invite code isn’t valid.")
+        val alreadyIn = runCatching { spaces().any { it.id == groupId } }.getOrDefault(false)
+        if (!alreadyIn) checkRoomForAnotherGroup()
+        val target = db.collection("groups").document(groupId).get().await()
+        val currentMembers = (target.get("memberUids") as? List<*>)?.size ?: 0
+        if (!alreadyIn && target.exists() &&
+            !PlusRules.canAddMember(currentMembers, target.getBoolean("plus") == true, PlusStore.isPlus.value)
+        ) {
+            throw PlusRequiredException(PlusFeature.MoreMembers, "This group is full on the free plan.")
+        }
 
         val batch = db.batch()
         batch.update(
@@ -194,6 +217,9 @@ object GroupStore {
         val members = data["memberUids"] as? List<*> ?: emptyList<Any>()
         if (!members.contains(me)) throw IllegalStateException("Couldn’t load this space.")
         if (members.contains(uid)) throw IllegalStateException("They’re already in this group.")
+        if (!PlusRules.canAddMember(members.size, data["plus"] == true, PlusStore.isPlus.value)) {
+            throw PlusRequiredException(PlusFeature.MoreMembers, "This group is full on the free plan.")
+        }
         groupRef.update("memberUids", FieldValue.arrayUnion(uid)).await()
     }
 
@@ -257,6 +283,7 @@ object GroupStore {
         val trimmed = named.trim()
         if (trimmed.isEmpty()) throw IllegalStateException("Give the group a name first.")
         ensurePersonal()
+        checkRoomForAnotherGroup()
         val groupId = createSpace(name = trimmed, solo = false, makeActive = true)
         if (movingTaskId != null) {
             moveTask(movingTaskId, groupId)
@@ -265,6 +292,7 @@ object GroupStore {
     }
 
     fun userFacingMessage(error: Throwable): String {
+        if (error is PlusRequiredException) return error.message.orEmpty()
         val text = error.localizedMessage.orEmpty()
         if (text.contains("not found", ignoreCase = true) ||
             text.contains("permission", ignoreCase = true)
@@ -284,6 +312,7 @@ object GroupStore {
             "name" to name,
             "solo" to solo,
             "memberUids" to listOf(uid),
+            "ownerUid" to uid,
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (inviteCode != null) group["inviteCode"] = inviteCode

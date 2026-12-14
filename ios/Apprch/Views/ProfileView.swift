@@ -16,6 +16,9 @@ struct ProfileView: View {
     @State private var errorMessage: String?
     @AppStorage("apprch.appearance") private var appearanceRaw = AppAppearance.system.rawValue
     @AppStorage(Streaks.showKey) private var showStreaks = true
+    @AppStorage(CelebrationChime.enabledKey) private var celebrationSound = true
+    @ObservedObject private var plus = PlusStore.shared
+    @State private var showingPlus = false
 
     var body: some View {
         let hasPhoto = authVM.profilePhotoBase64 != nil
@@ -98,9 +101,28 @@ struct ProfileView: View {
                 }
 
                 Section {
+                    Button { showingPlus = true } label: {
+                        HStack {
+                            Label(plusCopy("profile.row"), systemImage: "sparkles")
+                                .foregroundStyle(ApprchTheme.ink)
+                            Spacer()
+                            if plus.isPlus {
+                                Text(plusCopy("profile.row.active"))
+                                    .foregroundStyle(ApprchTheme.accent)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(ApprchTheme.inkSecondary)
+                        }
+                    }
+                    .sheet(isPresented: $showingPlus) { PaywallView() }
+                }
+
+                Section {
                     Toggle("Show streaks", isOn: $showStreaks)
+                    Toggle("Celebration sound", isOn: $celebrationSound)
                 } footer: {
-                    Text("Streaks forgive one missed day a week, so an off day won’t reset them.")
+                    Text("Streaks forgive one missed day a week, so an off day won’t reset them. The celebration chime follows your silent switch.")
                 }
 
                 if let errorMessage {

@@ -1,0 +1,4 @@
+# Copy these lines into android/local.properties (gitignored). Without a key the app runs as free.
+revenuecat.apiKey=goog_YOUR_PUBLIC_GOOGLE_SDK_KEY
+apprch.termsUrl=https://apprch.web.app/terms
+apprch.privacyUrl=https://apprch.web.app/privacy

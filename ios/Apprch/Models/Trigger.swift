@@ -58,6 +58,11 @@ struct Trigger: Identifiable, Codable {
     /// The view this task shows by default: its own choice, else its template's, else the heatmap.
     var viewKind: TaskViewKind { TaskViewKind.resolve(defaultView) }
 
+    /// The view this task's template starts with; it stays free (with the heatmap).
+    var templateViewKind: TaskViewKind {
+        TaskViewKind.resolve(TaskTemplate.named(template)?.defaultView)
+    }
+
     /// Logs today for a counted goal (0 once the day rolls over).
     var todayCount: Int {
         countDay == Trigger.dayKey() ? (countToday ?? 0) : 0

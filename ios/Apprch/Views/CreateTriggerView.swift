@@ -21,6 +21,8 @@ struct CreateTriggerView: View {
     @State private var notificationMessage: String
     @State private var messageEdited: Bool
     @State private var visualization: VisualizationType
+    /// How the task shows (the Phase 2 views). Saved as defaultView.
+    @State private var viewKind: TaskViewKind
     @State private var accentHex: String
     /// Step 1 of Create: pick a template (or Custom). Skipped when editing or starting from a suggestion.
     @State private var choosingTemplate: Bool
@@ -48,6 +50,7 @@ struct CreateTriggerView: View {
         _notificationMessage = State(initialValue: editing?.notificationMessage ?? starter.map { "\($0.icon) \($0.name)" } ?? "")
         _messageEdited = State(initialValue: editing != nil)
         _visualization = State(initialValue: editing?.visualization ?? .log)
+        _viewKind = State(initialValue: editing?.viewKind ?? .heatmap)
         _accentHex = State(initialValue: editing?.accentColorHex ?? starter?.accentHex ?? TriggerAccent.fallbackHex)
         _choosingTemplate = State(initialValue: editing == nil && starter == nil)
         _template = State(initialValue: TaskTemplate.named(editing?.template))
@@ -121,8 +124,9 @@ struct CreateTriggerView: View {
             Section(solo ? "Reminder note" : "Notification message") {
                 TextField(solo ? "What should you see on this log?" : "What should the group see?", text: $notificationMessage, axis: .vertical)
                     .lineLimit(2...4)
-                    .onChange(of: notificationMessage) { _, _ in
-                        messageEdited = true
+                    .onChange(of: notificationMessage) { _, newValue in
+                        // Only typing counts; the note filled in from the name keeps following it.
+                        if newValue != suggestedMessage(for: name) { messageEdited = true }
                     }
             }
 
@@ -133,7 +137,7 @@ struct CreateTriggerView: View {
                 Stepper(value: $toleranceDays, in: 0...14) {
                     Text(toleranceDays == 0 ? "No extra days" : toleranceDays == 1 ? "1 extra day" : "\(toleranceDays) extra days")
                 }
-                if template?.dailyTarget != nil {
+                if template?.dailyTarget != nil || viewKind == .fillGoal {
                     Stepper(value: $dailyTarget, in: 1...50) {
                         Text("Goal: \(dailyTarget) a day")
                     }
@@ -144,16 +148,19 @@ struct CreateTriggerView: View {
                 Text("It shows Fresh until it’s due, Due soon during the extra days, then Overdue.")
             }
 
-            Section("Visualization") {
-                Picker("Type", selection: $visualization) {
-                    ForEach(VisualizationType.allCases) { type in
-                        Text(type.title).tag(type)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Text(visualization.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Section("Show as") {
+                ViewPreviewPicker(
+                    kind: $viewKind,
+                    templateDefault: TaskViewKind.resolve(template?.defaultView),
+                    name: name,
+                    icon: icon,
+                    accentHex: accentHex,
+                    intervalDays: intervalDays,
+                    toleranceDays: toleranceDays,
+                    dailyTarget: dailyTarget,
+                    alreadyChosen: editing?.viewKind
+                )
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
             }
 
             if let editing {
@@ -277,7 +284,9 @@ struct CreateTriggerView: View {
             toleranceDays = option.toleranceDays
             dailyTarget = option.dailyTarget ?? dailyTarget
             visualization = option.dailyTarget != nil ? .counter : .log
+            viewKind = TaskViewKind.resolve(option.defaultView)
         } else {
+            viewKind = .heatmap
             intervalDays = TaskSchedule.defaultIntervalDays
             toleranceDays = TaskSchedule.defaultToleranceDays
         }
@@ -352,15 +361,19 @@ struct CreateTriggerView: View {
                 "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
                 "icon": icon,
                 "notificationMessage": notificationMessage.trimmingCharacters(in: .whitespacesAndNewlines),
-                "visualizationType": visualization.rawValue,
+                // Older app versions still read Log/Counter.
+                "visualizationType": (viewKind == .fillGoal || template?.dailyTarget != nil)
+                    ? VisualizationType.counter.rawValue : visualization.rawValue,
+                "defaultView": viewKind.rawValue,
                 "accentColorHex": accentHex,
                 "intervalDays": intervalDays,
                 "toleranceDays": toleranceDays
             ]
             if let template {
                 payload["template"] = template.id
-                payload["defaultView"] = template.defaultView
-                if template.dailyTarget != nil { payload["dailyTarget"] = dailyTarget }
+            }
+            if template?.dailyTarget != nil || viewKind == .fillGoal || editing?.dailyTarget != nil {
+                payload["dailyTarget"] = dailyTarget
             }
             if let editing, let id = editing.id {
                 try await Firestore.firestore().collection("tasks").document(id).updateData(payload)

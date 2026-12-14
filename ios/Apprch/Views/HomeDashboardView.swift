@@ -114,6 +114,7 @@ struct HomeDashboardView: View {
     @State private var members: [String: [SpaceMember]] = [:]
     @State private var hasLoaded = false
     @State private var showingAdd = false
+    @State private var widgetPaywall: PlusFeature?
     @AppStorage(Streaks.showKey) private var showStreaks = true
     /// True until the first load decides whether to add the starter widgets.
     @State private var needsSeed = false
@@ -169,8 +170,21 @@ struct HomeDashboardView: View {
         }
         .sheet(isPresented: $showingAdd) {
             AddWidgetSheet(spaces: spaces, tasks: Array(tasks.values)) { widget in
+                let taskWidgets = widgets.filter { $0.style != .summary }.count
+                if widget.style != .summary
+                    && !PlusRules.canAddTaskWidget(currentTaskWidgets: taskWidgets, userHasPlus: PlusStore.shared.isPlus) {
+                    // Let the add sheet close first.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        widgetPaywall = .moreWidgets
+                    }
+                    return
+                }
                 widgets.append(widget)
             }
+        }
+        .sheet(item: $widgetPaywall) { reason in
+            PaywallView(reason: reason)
         }
     }
 

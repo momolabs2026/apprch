@@ -7,6 +7,7 @@
 
 # Firebase build output
 backend/functions/lib/
+backend/functions/lib-test/
 backend/functions/node_modules/
 backend/.firebase/
 
@@ -43,3 +44,6 @@ ios/**/*.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
 apprch-sim-screens/
 nfc-pairing-haptics-context/
 *.zip
+
+# RevenueCat keys (copy the .example file)
+ios/Apprch/Plus/RevenueCat.plist

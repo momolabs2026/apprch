@@ -10,6 +10,7 @@ struct MoveTriggerView: View {
     @State private var newGroupName = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var paywallReason: PlusFeature?
 
     private var destinations: [Space] {
         spaces.filter { $0.id != trigger.groupId }
@@ -74,6 +75,9 @@ struct MoveTriggerView: View {
                 }
             }
         }
+        .sheet(item: $paywallReason) { reason in
+            PaywallView(reason: reason)
+        }
     }
 
     private func move(to groupId: String) async {
@@ -99,6 +103,7 @@ struct MoveTriggerView: View {
             dismiss()
         } catch {
             errorMessage = GroupStore.userFacingMessage(for: error)
+            paywallReason = GroupStore.plusFeature(for: error)
         }
         isSaving = false
     }

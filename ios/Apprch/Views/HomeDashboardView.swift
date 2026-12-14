@@ -122,6 +122,8 @@ struct HomeDashboardView: View {
     @State private var dragging: UUID?
     @State private var liveResize: LiveResize?
     @State private var menuFor: UUID?
+    /// A hold on a corner outside Edit Home: the size it started from.
+    @State private var holdResizeStart: WidgetSize?
 
     private struct LiveResize: Equatable {
         let id: UUID
@@ -214,6 +216,7 @@ struct HomeDashboardView: View {
                 VStack(alignment: .leading, spacing: metrics.step) {
                     if isEditing {
                         editBar
+                            .frame(width: metrics.width)
                     }
                     ForEach(PlaygroundRow.pack(visible)) { row in
                         switch row {
@@ -230,6 +233,9 @@ struct HomeDashboardView: View {
                             tile(widget, metrics: metrics)
                         }
                     }
+                    // A widget growing mid-resize draws past its row instead of widening the page,
+                    // so the header and other rows stay put.
+                    .frame(width: metrics.width, alignment: .leading)
                     if !isEditing {
                         addButton
                     }
@@ -242,7 +248,6 @@ struct HomeDashboardView: View {
             .refreshable { await load() }
             // A resize drag owns the finger; the page holds still under it.
             .scrollDisabled(liveResize != nil)
-            .sensoryFeedback(.impact(weight: .light), trigger: isEditing) { _, new in new }
         }
         .sheet(item: $editingWidget) { widget in
             if let task = tasks[widget.taskId], widget.style != .summary {
@@ -322,7 +327,37 @@ struct HomeDashboardView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func tile(_ saved: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+    private func tile(_ saved: HomeWidget, metrics: PlaygroundMetrics) -> some View {
+        // The hold lives outside the edit/normal switch, so entering Edit Home mid-touch keeps it going.
+        tileBody(saved, metrics: metrics)
+            .gesture(HoldToEdit(
+                enabled: !isEditing,
+                size: metrics.size(for: saved.resolvedSize),
+                onBegin: { inCorner in
+                    withAnimation(.smooth) { isEditing = true }
+                    holdResizeStart = inCorner ? saved.resolvedSize : nil
+                },
+                onMove: { change in
+                    guard let start = holdResizeStart else { return }
+                    let base = metrics.size(for: start)
+                    let current = liveResize?.id == saved.id ? liveResize!.size : saved.resolvedSize
+                    let next = ResizeHandle.snap(width: base.width + change.width, height: base.height + change.height,
+                                                 current: current, metrics: metrics)
+                    if next != current {
+                        withAnimation(.spring(duration: 0.25, bounce: 0.15)) {
+                            liveResize = LiveResize(id: saved.id, size: next)
+                        }
+                    }
+                },
+                onEnd: {
+                    if let live = liveResize, live.id == saved.id { resize(saved, to: live.size) }
+                    liveResize = nil
+                    holdResizeStart = nil
+                }
+            ))
+    }
+
+    @ViewBuilder private func tileBody(_ saved: HomeWidget, metrics: PlaygroundMetrics) -> some View {
         // Mid-resize the widget shows its new size in place; the rows re-pack on release,
         // so the corner under your finger never disappears during the drag.
         let widget = liveResize.flatMap { $0.id == saved.id ? { var copy = saved; copy.size = $0.size; return copy }($0) : nil } ?? saved
@@ -412,10 +447,6 @@ struct HomeDashboardView: View {
         } else {
             content
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                // Like iOS: hold any widget and Home starts wiggling, corners ready to drag.
-                .onLongPressGesture(minimumDuration: 0.4) {
-                    withAnimation(.smooth) { isEditing = true }
-                }
                 .accessibilityAction(named: "Edit Home") { withAnimation { isEditing = true } }
         }
     }

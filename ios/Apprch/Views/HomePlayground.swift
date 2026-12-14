@@ -465,12 +465,16 @@ struct SizedTodaySummary: View {
                 .padding(.top, 8)
                 Spacer(minLength: 0)
                 TodayCard(spaceId: spaceId, done: done, total: tasks.count, streak: streak, title: title)
+                    // On Home, holding the card (Appi included) edits Home; Appi’s press would swallow it.
+                    .allowsHitTesting(false)
             }
             .frame(width: frame.width, height: frame.height, alignment: .bottom)
                 .background(ApprchColor.Primary.c500, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         case .large:
             VStack(spacing: 0) {
                 TodayCard(spaceId: spaceId, done: done, total: tasks.count, streak: streak, title: title)
+                    // On Home, holding the card (Appi included) edits Home; Appi’s press would swallow it.
+                    .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(tasks.sorted { $0.name < $1.name }.prefix(5)), id: \.name) { task in
                         HStack(spacing: 10) {
@@ -1076,7 +1080,6 @@ struct ResizeHandle: View {
                 startSize = nil
                 onRelease?()
             })
-            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.7), trigger: snaps)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .accessibilityElement()
             .accessibilityLabel("Resize")
@@ -1122,6 +1125,63 @@ private struct CornerArc: Shape {
         var path = Path()
         path.addArc(center: center, radius: radius + 3, startAngle: .degrees(5), endAngle: .degrees(85), clockwise: false)
         return path
+    }
+}
+
+/// Outside Edit Home: hold a widget and Home starts wiggling. Hold its bottom-right corner and keep
+/// moving, and it resizes in the same touch, no lifting in between. Child buttons (Appi, +) still get
+/// quick taps; once the hold is recognized it takes the touch from them.
+struct HoldToEdit: UIGestureRecognizerRepresentable {
+    /// Off in Edit Home, where the corner handle and reordering take over.
+    let enabled: Bool
+    let size: CGSize
+    let onBegin: (_ inCorner: Bool) -> Void
+    let onMove: (CGSize) -> Void
+    let onEnd: () -> Void
+
+    final class Coordinator {
+        var start: CGPoint = .zero
+        var corner = false
+        var active = false
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.35
+        recognizer.allowableMovement = 12
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        // Entering Edit Home mid-hold must not cancel the hold that's resizing.
+        if !context.coordinator.active { recognizer.isEnabled = enabled }
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = recognizer.location(in: recognizer.view?.window)
+        let coordinator = context.coordinator
+        switch recognizer.state {
+        case .began:
+            let local = context.converter.localLocation
+            let zoneX = max(64, size.width * 0.3), zoneY = max(64, size.height * 0.3)
+            coordinator.corner = local.x > size.width - zoneX && local.y > size.height - zoneY
+            coordinator.start = point
+            coordinator.active = true
+            onBegin(coordinator.corner)
+        case .changed:
+            guard coordinator.corner else { return }
+            onMove(CGSize(width: point.x - coordinator.start.x, height: point.y - coordinator.start.y))
+        case .ended, .cancelled, .failed:
+            if coordinator.active {
+                coordinator.active = false
+                onEnd()
+            }
+            recognizer.isEnabled = enabled
+        default:
+            break
+        }
     }
 }
 

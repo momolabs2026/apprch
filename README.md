@@ -2,6 +2,8 @@
 
 A household app for tap-triggered events. Create a Trigger, write its link to an NFC tag, and everyone in the household gets a push when it’s tapped.
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/A8B22CUJLK)
+
 ---
 
 ## The problem
